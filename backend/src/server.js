@@ -29,6 +29,12 @@ app.use(cors({ origin(origin, cb) { if (!origin || allowedOrigins.includes(origi
 app.use(express.json({ limit: '1mb' }));
 // Overall ceiling per IP for every API call (the sign-in and enquiry forms have tighter limits of their own).
 app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false, skip: (req) => req.path === '/health', message: { error: 'Too many requests. Please slow down.' } }));
+app.get('/', (_req, res) => {
+  res.status(200).json({
+    status: 'success',
+    message: 'PropertyBricks Backend is running!'
+  });
+});
 app.get('/api/health', (_req,res)=>res.json({ok:true,service:'estate-api'}));
 app.use('/api/auth', auth);
 app.use('/api/properties', properties);
