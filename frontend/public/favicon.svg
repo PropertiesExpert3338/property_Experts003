@@ -1,0 +1,13 @@
+<!--
+  PropertyBricks logo mark. Copyright (c) 2026 PropertyBricks. All Rights Reserved.
+  Original, proprietary brand asset of Tanmay Nirgude and Sahil Somani.
+  Reproduction, modification, commercial use or redistribution is prohibited without
+  written permission. See BRAND-LICENSE.md and LICENSE in the project root.
+  Website: [Your Website URL]
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="105 105 420 420" role="img" aria-label="propertybricks">
+<title>PropertyBricks logo</title>
+<desc>PropertyBricks logo mark. Copyright (c) 2026 PropertyBricks. All Rights Reserved. Proprietary brand asset.</desc>
+<metadata><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><rdf:Description rdf:about=""><dc:title>PropertyBricks logo mark</dc:title><dc:creator>Tanmay Nirgude and Sahil Somani</dc:creator><dc:rights>Copyright (c) 2026 PropertyBricks. All Rights Reserved. Proprietary brand asset; see BRAND-LICENSE.md.</dc:rights><dc:type>StillImage</dc:type><dc:format>image/svg+xml</dc:format></rdf:Description></rdf:RDF></metadata>
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e8c58f"/><stop offset="1" stop-color="#b8873f"/></linearGradient></defs>
+<rect x="105" y="105" width="420" height="420" rx="86" fill="#12302a"/><polygon points="115,208 315,115 515,208 515,262 315,167 115,262" fill="url(#g)"/><g fill="#eef0e4"><polygon points="248,257 314.75,222 381.5,257 381.5,305 248,305"/><polygon points="115,309 181.75,274 248.5,309 248.5,358 115,358"/><polygon points="381.5,309 448.25,274 515.0,309 515.0,358 381.5,358"/><polygon points="248,362 314.75,327 381.5,362 381.5,410 248,410"/><polygon points="115,414 181.75,379 248.5,414 248.5,463 115,463"/><polygon points="381.5,414 448.25,379 515.0,414 515.0,463 381.5,463"/><polygon points="248,467 314.75,432 381.5,467 381.5,515 248,515"/></g></svg>

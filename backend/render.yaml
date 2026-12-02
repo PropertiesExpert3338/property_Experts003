@@ -1,0 +1,41 @@
+# Copyright (c) 2026 PropertyBricks. All Rights Reserved.
+# Proprietary software of Tanmay Nirgude and Sahil Somani. Copying, modification,
+# redistribution, sublicensing or commercial use without written permission is
+# prohibited. See the LICENSE file in the project root.
+
+services:
+  - type: web
+    name: estate-api
+    runtime: node
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    plan: free
+    region: ohio # same region as the Neon database (us-east-2 = Ohio): keeps every database call fast
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: ENQUIRY_NOTIFY_TO
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: COMPANY_NAME
+        value: Haven
+      - key: CRON_SECRET
+        sync: false
+      - key: MAIL_FROM
+        sync: false

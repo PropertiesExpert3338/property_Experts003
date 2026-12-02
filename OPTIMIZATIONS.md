@@ -1,0 +1,106 @@
+# propertybricks – Performance Optimizations
+
+This document lists every optimization in the project, where it lives, what it does and what you gain from it.
+Items marked **Already there** were in your project before and are kept; everything else is **New** in this version.
+
+## How to apply
+
+| Step | Command | Why |
+|---|---|---|
+| 1 | `cd backend && npm install` | Installs the new `compression` package |
+| 2 | `cd backend && npm run migrate` | Creates the new listing indexes (`010_performance_indexes.sql`, safe to run again) |
+| 3 | `cd frontend && npm install && npm run build` | Builds the optimized frontend (`dist/`) |
+| 4 | Redeploy backend (Render) and frontend (Vercel) | `vercel.json` now also sets the cache headers |
+
+---
+
+## 1. Loading less code (JavaScript)
+
+| # | Optimization | Status | Where | What it does | Use / benefit |
+|---|---|---|---|---|---|
+| 1 | Route-level lazy loading | Already there | `App.jsx` | Every page is a separate file loaded with `lazy()` | Visitors download only the page they open |
+| 2 | Lazy admin dashboard sections | Already there | `DashboardPage.jsx` | Charts and sections load when scrolled near | The 490 kB chart library never loads for normal visitors |
+| 3 | Lazy plot calculator | **New** | `PropertyDetail.jsx` | The calculator is loaded only when the property has a saved plot (or you are an admin) **and** you scroll near it | Property page chunk fell from 26 kB to 12 kB; most visitors never download the calculator (15 kB) |
+| 4 | Lazy customer workspace and dialogs | **New** | `CustomersPage.jsx`, `CustomerProfile.jsx`, `VisitedStage.jsx`, `QuotationStage.jsx` | The customer profile, visit dialog and quotation dialog download only when opened | Customers page chunk fell from 49 kB to 5 kB |
+| 5 | Vendor chunk splitting | **New** | `vite.config.js` | React/router and axios get their own stable files | Returning visitors keep them cached after every deploy; only app code is re-downloaded |
+| 6 | Modern build target, no debug code | **New** | `vite.config.js` | `es2020` output, `debugger` and `console.log/debug/info` removed in production, no license comments | Slightly smaller, faster files |
+| 7 | Prefetch likely next pages | **New** | `lib/prefetch.js`, `App.jsx` | When the browser is idle, the Property and Contact pages are downloaded quietly (skipped on data-saver / 2G) | Next click opens instantly |
+
+## 2. Images
+
+| # | Optimization | Status | Where | What it does | Use / benefit |
+|---|---|---|---|---|---|
+| 8 | Native lazy images | Already there | `PropertyCard.jsx`, `PropertyDetail.jsx` | `loading="lazy"` and `decoding="async"` | Off-screen photos are not downloaded |
+| 9 | Responsive images (`srcset`) | **New** | `lib/img.js`, `PropertyCard.jsx`, `PropertyDetail.jsx` | Unsplash photos are requested at 480 / 800 / 1200 px and in WebP/AVIF (`auto=format`); the browser picks the size that fits | Phones stop downloading desktop-sized photos |
+| 10 | Image width/height + skeleton cards | **New** | `PropertyCard.jsx`, `Home.jsx` | Reserved space (4:3) and placeholder cards while loading | No layout jumping (better CLS), feels faster than a spinner |
+| 11 | Priority for the main photo | **New** | `PropertyDetail.jsx` | First gallery photo uses `fetchPriority="high"` | Main photo shows sooner |
+| 12 | Responsive hero image + preload | **New** | `styles.css`, `index.html` | 800 / 1400 / 2000 px hero depending on screen, preloaded in the HTML | Faster first screen, much smaller on phones |
+
+## 3. Rendering and fonts
+
+| # | Optimization | Status | Where | What it does | Use / benefit |
+|---|---|---|---|---|---|
+| 13 | `React.memo` on listing cards | **New** | `PropertyCard.jsx` | A card re-renders only when its own data changes | Loading the next page does not repaint the cards above |
+| 14 | `content-visibility: auto` | **New** | `PropertyCard.jsx`, `styles.css` | The browser skips layout and paint for cards and footer far off-screen | Faster scrolling and first render on long lists |
+| 15 | Non-blocking fonts | **New** | `index.html` | Google Fonts stylesheet loads in the background (`display=swap` was already set) | Text appears immediately; fonts no longer delay first paint |
+| 16 | Early connections | **New** | `index.html`, `lib/prefetch.js` | `preconnect` to the image host and to the API server | First API call and first photo start faster |
+
+## 4. Fewer and smarter network requests
+
+| # | Optimization | Status | Where | What it does | Use / benefit |
+|---|---|---|---|---|---|
+| 17 | Paged listings (12 at a time) | Already there | `usePaged.js`, backend `GET /properties` | Only one page is fetched | Small responses |
+| 18 | Debounced search | Already there | `Home.jsx` | Waits 300 ms after typing | Fewer API calls while typing |
+| 19 | **Infinite scroll fix** | **New (bug fix)** | `lib/useInView.js` | The scroll observer now attaches even when its element appears after data loads. Before, listings only grew when you clicked "Show more" | The next page now loads automatically while scrolling |
+| 20 | In-memory GET cache | **New** | `lib/api.js` (`cachedGet`) | Repeat requests within 30–60 s are answered from memory; identical simultaneous requests share one call; cleared on sign-in/out and after any change | Going back to the list is instant; fewer server calls |
+| 21 | Hover prefetch | **New** | `PropertyCard.jsx`, `lib/prefetch.js` | Hovering, focusing or touching a card loads that property's page code and data | Property page opens with no waiting |
+| 22 | Cancel unwanted requests | **New** | `usePaged.js` | Requests made obsolete by new filters, or by leaving the page, are aborted | No wasted bandwidth, no out-of-order results |
+| 23 | Long-term caching headers | **New** | `vercel.json` | `/assets/*` is cached for a year (`immutable`); file names change when content changes | Repeat visits download almost nothing |
+
+## 5. Backend and database
+
+| # | Optimization | Status | Where | What it does | Use / benefit |
+|---|---|---|---|---|---|
+| 24 | Response compression (gzip) | **New** | `server.js` | All JSON responses are compressed | Much less data over the network (JSON often shrinks 70–90 %) |
+| 25 | Server-side TTL cache with request merging | **New** | `lib/cache.js`, `routes/properties.js` | Listings, property pages, plots and filters are kept in memory for 30–120 s; 50 simultaneous identical requests cause one database query; cleared on every create / edit / delete / plot change | Far fewer Neon queries and faster answers, also after Render wakes up |
+| 26 | Parallel queries | **New** | `routes/properties.js` | The match count and the page of ids now run at the same time | Listing request is one database round-trip shorter |
+| 27 | ETag / 304 revalidation | **New** | `routes/properties.js` | `Cache-Control: no-cache` + ETag on public reads | Unchanged data costs an empty 304 reply |
+| 28 | Dashboard cache (30 s) | **New** | `routes/analytics.js`, `lib/cache.js` | Heavy dashboard queries are reused for 30 s. The key includes role, staff scope, period and section, so staff never see each other's numbers | Dashboard opens faster and costs less database work |
+| 29 | Listing indexes | **New** | `migrations/010_performance_indexes.sql` | Indexes matching the default "Featured" sort, the "Largest area" sort, the city filter and the photo lookup | Database reads the first page straight from an index |
+| 30 | Keep-alive timeouts | **New** | `server.js` | Node keeps connections open longer than Render's load balancer | Avoids sporadic 502 errors |
+| 31 | Existing: rate limit, connection pool, targeted indexes (009), photos fetched only for the page's ids, public `max-age` on filters | Already there | `server.js`, `config/db.js`, migrations | – | Kept as is |
+
+---
+
+## Verified results
+
+Measured on this project (production build, headless Chrome against a mock API):
+
+| Check | Result |
+|---|---|
+| Home page loads 12 cards; no console errors | Pass |
+| Plot calculator, dashboard and chart code are **not** downloaded on the home page | Pass |
+| Property page code is prefetched while idle | Pass |
+| Scrolling loads the next page automatically (original build: stayed at 12 cards with 0 extra requests) | Pass, now 40 |
+| Hovering a card prefetches that property; opening it makes 0 extra requests | Pass |
+| Property without a saved plot never downloads the calculator; with a plot it loads on demand | Pass |
+| Returning to the list reuses the cached first page (no new request) | Pass |
+| Server: repeat listing request hits the database 0 times; conditional request returns 304 | Pass |
+| Server: 3 simultaneous identical requests cause 1 query; "not found" and writes during a fetch are never cached | Pass |
+
+| Build size | Before | After |
+|---|---|---|
+| First-load JavaScript + CSS (gzip) | about 142 kB | about 141 kB (same; the gain is better caching) |
+| Property page chunk | 26.1 kB | 12.4 kB (+ calculator 14.9 kB only when needed) |
+| Customers page chunk | 49.4 kB | 4.7 kB (+ profile 29.8 kB only when a customer is opened) |
+
+## Deliberately not done, and ideas for later
+
+| Topic | Why not now | Suggestion |
+|---|---|---|
+| Caching the user lookup in `middleware/auth.js` | It re-reads the user on every request so deactivated accounts are signed out instantly. Caching would weaken that | Keep as is |
+| Resizing images stored in Cloudflare R2 | Their links cannot be resized by changing the URL | Upload WebP at 2–3 sizes, or enable Cloudflare Image Resizing, then extend `lib/img.js` |
+| Price filter/sort | The price is parsed from text (`₹2.85 Cr`) for every row | Add a numeric `price_lakh` column when the table grows beyond a few thousand rows |
+| Server cache on several servers | The cache lives in one process (fine for one Render instance) | Use Redis with the same `wrap` / `clear` interface if you scale out |
+| Use Neon's pooled connection string | Reduces connection time on a cold start | Use the `-pooler` host for `DATABASE_URL` |
+| Existing warning (not changed) | `routes/crm.js` passes `validate: { keyGeneratorIpFallback: false }`, which express-rate-limit 7.5 does not know; it only logs a message at start-up | Remove that option, or upgrade express-rate-limit to v8 |

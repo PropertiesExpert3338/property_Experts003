@@ -1,0 +1,26 @@
+/*
+ * Copyright (c) 2026 PropertyBricks. All Rights Reserved.
+ * Proprietary software of Tanmay Nirgude and Sahil Somani. Copying, modification,
+ * redistribution, sublicensing or commercial use without written permission is
+ * prohibited. See the LICENSE file in the project root.
+ */
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;-webkit-font-smoothing:antialiased}
+a,button{-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:2px solid #1f4a3d;outline-offset:2px}
+/* Hero photo: small file on phones, bigger on tablets and desktops (the matching <link rel=preload> is in index.html) */
+.hero{background:linear-gradient(180deg,rgba(14,36,30,.84),rgba(14,36,30,.6)),url('https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=70') center 55%/cover}
+@media (min-width:700px){.hero{background-image:linear-gradient(90deg,rgba(14,36,30,.9),rgba(14,36,30,.58) 60%,rgba(14,36,30,.28)),url('https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1400&q=70')}}
+@media (min-width:1300px){.hero{background-image:linear-gradient(90deg,rgba(14,36,30,.9),rgba(14,36,30,.58) 60%,rgba(14,36,30,.28)),url('https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=2000&q=70')}}
+/* The footer is far below the fold, so the browser skips laying it out until you get near it */
+footer{content-visibility:auto;contain-intrinsic-size:auto 500px}
+@media print{
+  body *{visibility:hidden}
+  #plot-results,#plot-results *{visibility:visible}
+  #plot-results{position:absolute!important;left:0;top:0;width:100%;border:0!important}
+  #plot-results .print-only{display:block!important}
+  .no-print{display:none!important}
+}

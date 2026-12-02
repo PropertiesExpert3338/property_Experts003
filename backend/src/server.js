@@ -1,0 +1,47 @@
+/*
+ * Copyright (c) 2026 PropertyBricks. All Rights Reserved.
+ * Proprietary software of Tanmay Nirgude and Sahil Somani. Copying, modification,
+ * redistribution, sublicensing or commercial use without written permission is
+ * prohibited. See the LICENSE file in the project root.
+ */
+require('dotenv').config();
+require('./config/auth'); // fails fast in production if JWT_SECRET is missing
+const express = require('express');
+const cors = require('cors');
+const helmet = require('helmet');
+const compression = require('compression');
+const properties = require('./routes/properties');
+const media = require('./routes/media');
+const auth = require('./routes/auth');
+const enquiries = require('./routes/enquiries');
+const crm = require('./routes/crm');
+const users = require('./routes/users');
+const analytics = require('./routes/analytics');
+const jobsRoute = require('./routes/jobs');
+const { startScheduler } = require('./services/jobs');
+const rateLimit = require('express-rate-limit');
+const app = express();
+if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1); // Render sits behind one proxy; needed for per-IP rate limits
+app.use(helmet());
+app.use(compression()); // gzip every JSON / text response: listing pages shrink by roughly 80-90%
+const allowedOrigins = (process.env.FRONTEND_URL || 'http://localhost:5173').split(',').map(x=>x.trim());
+app.use(cors({ origin(origin, cb) { if (!origin || allowedOrigins.includes(origin)) return cb(null,true); cb(new Error('Origin not allowed by CORS')); } }));
+app.use(express.json({ limit: '1mb' }));
+// Overall ceiling per IP for every API call (the sign-in and enquiry forms have tighter limits of their own).
+app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false, skip: (req) => req.path === '/health', message: { error: 'Too many requests. Please slow down.' } }));
+app.get('/api/health', (_req,res)=>res.json({ok:true,service:'estate-api'}));
+app.use('/api/auth', auth);
+app.use('/api/properties', properties);
+app.use('/api/enquiries', enquiries);
+app.use('/api/crm', crm);
+app.use('/api/users', users);
+app.use('/api/analytics', analytics);
+app.use('/api/jobs', jobsRoute);
+app.use('/api/media', media);
+app.use((err,_req,res,_next)=>{ console.error(err); res.status(err.status || 500).json({error: process.env.NODE_ENV==='production'?'Request failed':err.message}); });
+const port = process.env.PORT || 5000;
+const server = app.listen(port, ()=>{ console.log(`API listening on ${port}`); startScheduler(); });
+// Render's load balancer keeps connections open for 60 s; Node must keep them open longer, or the occasional request on a reused
+// connection fails with a 502.
+server.keepAliveTimeout = 65 * 1000;
+server.headersTimeout = 66 * 1000;

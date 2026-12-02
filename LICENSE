@@ -1,0 +1,123 @@
+PROPERTYBRICKS PROPRIETARY SOFTWARE LICENSE
+ALL RIGHTS RESERVED
+
+Copyright (c) 2026 PropertyBricks. All Rights Reserved.
+
+Owners: Tanmay Nirgude and Sahil Somani
+Licensing contact: sahilsomani654@gmail.com
+
+This is NOT an open-source licence. No licence or permission of any kind is
+granted by the presence of this software in a repository, archive, hosting
+account, or on a public website, except as expressly stated below.
+
+
+1. DEFINITIONS
+
+   "Software" means the PropertyBricks website and platform, including all
+   frontend and backend source code, components, utilities, scripts, database
+   migrations, configuration files, documentation, and other original project
+   files in this repository, in source or compiled form.
+
+   "Brand Assets" means the PropertyBricks name, logo, logo mark, wordmark,
+   and associated visual identity, which are additionally covered by the file
+   BRAND-LICENSE.md.
+
+   "Third-Party Components" means software, fonts, images, icons and other
+   materials that were not created by the owners and that are provided by
+   others under their own licences or terms (see Section 6).
+
+   "Owners" means Tanmay Nirgude and Sahil Somani, acting for PropertyBricks.
+
+
+2. OWNERSHIP
+
+   The Software and the Brand Assets, other than Third-Party Components, are
+   the property of the Owners. All rights not expressly granted in writing are
+   reserved. Nothing in this licence transfers ownership of any right to you.
+
+
+3. PROHIBITED ACTIVITIES
+
+   Without the prior written permission of the Owners, you may NOT:
+
+   a) copy or reproduce the Software, in whole or in part;
+   b) modify, adapt, translate, merge, or create derivative works of the
+      Software;
+   c) distribute, publish, upload, post, sell, rent, lease, lend, or otherwise
+      make the Software available to any third party;
+   d) sublicense, assign, or transfer any rights in the Software;
+   e) use the Software, or any substantial part of its source code, structure,
+      or design, for any commercial purpose, including offering it, or a
+      product or service derived from it, to others;
+   f) host or deploy the Software, or a copy of it, other than as authorised in
+      writing;
+   g) remove, alter, or obscure any copyright, proprietary, or licence notice
+      contained in or accompanying the Software.
+
+
+4. WHAT THIS LICENCE DOES NOT RESTRICT
+
+   a) Members of the public may visit and use the PropertyBricks website
+      through an ordinary web browser, as the website is intended to be used.
+      This grants no right in the Software or the Brand Assets.
+   b) Nothing in this licence limits any rights you have under applicable law
+      that cannot be excluded by agreement.
+   c) Any person who has been given access to this repository by the Owners
+      for the purpose of working on the project may use the Software only for
+      that purpose and only as the Owners have agreed in writing.
+
+
+5. BRAND ASSETS
+
+   The PropertyBricks name, logo, wordmark and visual identity are protected
+   separately. Their use is governed by BRAND-LICENSE.md. No right to use the
+   Brand Assets is granted by this licence.
+
+
+6. THIRD-PARTY COMPONENTS
+
+   The Software depends on and may display Third-Party Components, including
+   open-source libraries, web fonts, and photographs. The Owners do not claim
+   ownership of any Third-Party Component. Each remains the property of its
+   respective authors and is governed solely by its own licence or terms.
+   Nothing in this licence restricts rights that those licences grant to you
+   for those components. See README.md and THIRD-PARTY-NOTICES.md.
+
+
+7. DATA AND CONTENT
+
+   Property listings, descriptions, prices, and images shown in the demo
+   catalogue are illustrative. Photographs obtained from third-party sources
+   remain subject to the terms of their sources and are not owned by the
+   Owners. Customer and enquiry data processed by the Software belongs to the
+   persons and businesses that supplied it and is not licensed under this
+   document.
+
+
+8. ENFORCEMENT
+
+   Any use of the Software or the Brand Assets that is not expressly permitted
+   in writing is unauthorised. Unauthorised use terminates any permission that
+   might otherwise apply, and the Owners may seek all remedies available to
+   them under applicable law.
+
+
+9. NO WARRANTY; LIMITATION OF LIABILITY
+
+   The Software is provided "AS IS", without warranty of any kind, express or
+   implied, including warranties of merchantability, fitness for a particular
+   purpose, and non-infringement. To the fullest extent permitted by law, the
+   Owners are not liable for any claim, damages, or other liability arising
+   from or in connection with the Software or its use.
+
+
+10. PERMISSION REQUESTS
+
+   To request written permission, or a commercial licence, contact:
+
+      PropertyBricks
+      Attn: Tanmay Nirgude / Sahil Somani
+      Email: sahilsomani654@gmail.com
+
+   Permission is effective only if it is in writing and signed or sent from
+   this contact by an Owner.
