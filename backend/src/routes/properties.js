@@ -4,16 +4,27 @@
  * redistribution, sublicensing or commercial use without written permission is
  * prohibited. See the LICENSE file in the project root.
  */
-const router = require('express').Router();
+const express = require('express');
+const router = express.Router();
+const crypto = require('crypto');
+const { DeleteObjectCommand, PutObjectCommand } = require('@aws-sdk/client-s3');
 const db = require('../config/db');
-const { requirePerm } = require('../middleware/auth');
+const r2 = require('../config/r2');
+const { requirePerm, requireAnyPerm } = require('../middleware/auth');
+const { can } = require('../config/permissions');
 const { isValidPropertyTypePair } = require('../config/propertyTypes');
 const { publicCache } = require('../lib/cache');
 
-const IMAGES = `COALESCE(json_agg(json_build_object('url',m.file_url,'alt',m.alt_text) ORDER BY m.sort_order, m.id) FILTER (WHERE m.id IS NOT NULL),'[]') AS images`;
+const IMAGES = `COALESCE(json_agg(json_build_object('url',m.file_url,'alt',m.alt_text,'uploaded',m.object_key IS NOT NULL) ORDER BY m.sort_order, m.id) FILTER (WHERE m.id IS NOT NULL),'[]') AS images`;
 const JOIN = `LEFT JOIN media_files m ON m.property_id=p.id AND m.file_type='image'`;
 const isId = (v) => /^\d{1,15}$/.test(String(v));
 const bad = (res, msg) => res.status(400).json({ error: msg });
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const IMAGE_TYPES = {
+  'image/jpeg': { ext: 'jpg', matches: (b) => b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
+  'image/png': { ext: 'png', matches: (b) => b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
+  'image/webp': { ext: 'webp', matches: (b) => b.length >= 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP' },
+};
 // Public reads are answered from memory for a few seconds (and merged when many people ask at once). Every write below calls
 // publicCache.clear(). `no-cache` + the automatic ETag means a browser asks "has this changed?" and gets a tiny 304 reply when not.
 const revalidate = (res) => res.set('Cache-Control', 'public, no-cache');
@@ -187,12 +198,76 @@ router.post('/', requirePerm('properties', 'create'), async (req, res, next) => 
   try {
     await client.query('BEGIN');
     const v = parsed.value; v.city = await canonicalCity(client, v.city);
-    const ins = await client.query(`INSERT INTO properties(${FIELDS.join(',')},is_demo) VALUES(${FIELDS.map((_, i) => '$' + (i + 1)).join(',')},false) RETURNING id`, FIELDS.map((k) => v[k]));
+    const ins = await client.query(`INSERT INTO properties(${FIELDS.join(',')},is_demo,created_by) VALUES(${FIELDS.map((_, i) => '$' + (i + 1)).join(',')},false,$${FIELDS.length + 1}) RETURNING id`, [...FIELDS.map((k) => v[k]), req.user.id]);
     if (parsed.images?.length) await writeImages(client, ins.rows[0].id, v.title, parsed.images);
     await client.query('COMMIT');
     publicCache.clear();
     res.status(201).json(await fetchOne(ins.rows[0].id));
   } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); } finally { client.release(); }
+});
+
+router.post('/:id/images', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), express.raw({ type: Object.keys(IMAGE_TYPES), limit: MAX_IMAGE_BYTES }), async (req, res, next) => {
+  if (!isId(req.params.id)) return res.status(404).json({ error: 'Property not found' });
+  if (!r2 || !process.env.R2_BUCKET_NAME || !process.env.R2_PUBLIC_URL) {
+    return res.status(503).json({ error: 'Image uploads are not configured. Please contact the administrator.' });
+  }
+  const mimeType = req.headers['content-type']?.split(';')[0].trim().toLowerCase();
+  const imageType = IMAGE_TYPES[mimeType];
+  if (!imageType || !Buffer.isBuffer(req.body) || !req.body.length || !imageType.matches(req.body)) {
+    return res.status(400).json({ error: 'Choose a valid JPEG, PNG or WebP image.' });
+  }
+
+  const client = await db.connect();
+  let objectKey;
+  let transaction = false;
+  try {
+    await client.query('BEGIN');
+    transaction = true;
+    const property = await client.query('SELECT id,title,created_by FROM properties WHERE id=$1 FOR UPDATE', [req.params.id]);
+    if (!property.rowCount) {
+      await client.query('ROLLBACK'); transaction = false;
+      return res.status(404).json({ error: 'Property not found' });
+    }
+    const p = property.rows[0];
+    const mayEditAny = can(req.user, 'properties', 'edit');
+    const isCreator = can(req.user, 'properties', 'create') && String(p.created_by) === String(req.user.id);
+    if (!mayEditAny && !isCreator) {
+      await client.query('ROLLBACK'); transaction = false;
+      return res.status(403).json({ error: 'You do not have permission to add images to this property.' });
+    }
+    const count = await client.query("SELECT COUNT(*)::int AS n FROM media_files WHERE property_id=$1 AND file_type='image'", [req.params.id]);
+    if (count.rows[0].n >= 12) {
+      await client.query('ROLLBACK'); transaction = false;
+      return res.status(400).json({ error: 'A property can have up to 12 images.' });
+    }
+
+    objectKey = `properties/${req.params.id}/${crypto.randomUUID()}.${imageType.ext}`;
+    await r2.send(new PutObjectCommand({
+      Bucket: process.env.R2_BUCKET_NAME,
+      Key: objectKey,
+      Body: req.body,
+      ContentLength: req.body.length,
+      ContentType: mimeType,
+    }));
+    const fileUrl = `${process.env.R2_PUBLIC_URL.replace(/\/+$/, '')}/${objectKey}`;
+    const start = await client.query("SELECT COALESCE(MAX(sort_order)+1,0) AS n FROM media_files WHERE property_id=$1 AND file_type='image'", [req.params.id]);
+    const inserted = await client.query(
+      `INSERT INTO media_files(property_id,file_name,object_key,file_type,mime_type,file_size,file_url,alt_text,sort_order)
+       VALUES($1,$2,$3,'image',$4,$5,$6,$7,$8)
+       RETURNING id,file_name,file_url AS url,alt_text,sort_order`,
+      [req.params.id, `property-${req.params.id}-${crypto.randomUUID()}.${imageType.ext}`, objectKey, mimeType, req.body.length, fileUrl, `${p.title} property photo`, Number(start.rows[0].n)]
+    );
+    await client.query('COMMIT'); transaction = false;
+    publicCache.clear();
+    return res.status(201).json({ image: inserted.rows[0] });
+  } catch (e) {
+    if (transaction) await client.query('ROLLBACK').catch(() => {});
+    if (objectKey) {
+      try { await r2.send(new DeleteObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: objectKey })); }
+      catch (cleanupError) { console.error('Could not remove an unregistered property image from R2', cleanupError); }
+    }
+    return next(e);
+  } finally { client.release(); }
 });
 
 router.put('/:id', requirePerm('properties', 'edit'), async (req, res, next) => {

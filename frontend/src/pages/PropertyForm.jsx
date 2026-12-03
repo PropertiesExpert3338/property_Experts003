@@ -26,6 +26,10 @@ export default function PropertyForm() {
   const [err, setErr] = useState({});
   const [fail, setFail] = useState('');
   const [busy, setBusy] = useState(false);
+  const [uploadFiles, setUploadFiles] = useState([]);
+  const [storedImages, setStoredImages] = useState([]);
+  const [createdId, setCreatedId] = useState(null);
+  const savedId = editing ? id : createdId;
   useEffect(() => { document.title = `${editing ? 'Edit' : 'Add'} property · propertybricks`; }, [editing]);
 
   useEffect(() => {
@@ -33,7 +37,8 @@ export default function PropertyForm() {
     let live = true;
     api.get(`/properties/${id}`).then(({ data: r }) => {
       if (!live) return;
-      setV({ title: r.title, property_main_type: r.property_main_type || '', property_subtype: r.property_subtype || r.property_type || '', property_type: r.property_subtype || r.property_type || '', city: r.city, state: r.state || '', price_label: r.price_label, bedrooms: r.bedrooms ?? '', bathrooms: r.bathrooms ?? '', area_sqft: r.area_sqft ?? '', status: r.status || '', tag: r.tag || '', description: r.description || '', featured: !!r.featured, images: (r.images || []).map((i) => i.url).join('\n') });
+      setV({ title: r.title, property_main_type: r.property_main_type || '', property_subtype: r.property_subtype || r.property_type || '', property_type: r.property_subtype || r.property_type || '', city: r.city, state: r.state || '', price_label: r.price_label, bedrooms: r.bedrooms ?? '', bathrooms: r.bathrooms ?? '', area_sqft: r.area_sqft ?? '', status: r.status || '', tag: r.tag || '', description: r.description || '', featured: !!r.featured, images: (r.images || []).filter((i) => !i.uploaded).map((i) => i.url).join('\n') });
+      setStoredImages((r.images || []).filter((i) => i.uploaded));
       setState('ready');
     }).catch((e) => { if (live) { setState(e.response?.status === 404 ? 'missing' : 'ready'); setFail(errMsg(e, 'Could not load this property.')); } });
     return () => { live = false; };
@@ -41,6 +46,16 @@ export default function PropertyForm() {
 
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const num = (k) => (e) => { const x = e.target.value.replace(/\D/g, '').slice(0, 8); setV({ ...v, [k]: x }); };
+  const chooseImages = (e) => {
+    const chosen = Array.from(e.target.files || []);
+    e.target.value = '';
+    const valid = chosen.filter((file) => ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) && file.size > 0 && file.size <= 4 * 1024 * 1024);
+    if (valid.length !== chosen.length) setFail('Choose JPEG, PNG or WebP images no larger than 4 MB each.');
+    const linkCount = v.images.split('\n').filter((s) => s.trim()).length;
+    const available = Math.max(12 - linkCount - storedImages.length - uploadFiles.length, 0);
+    if (valid.length > available) setErr((p) => ({ ...p, images: 'A property can have up to 12 images in total.' }));
+    setUploadFiles((current) => [...current, ...valid.slice(0, available)]);
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -52,14 +67,21 @@ export default function PropertyForm() {
     if (!/\d/.test(v.price_label)) er.price_label = 'Enter a price such as ₹1.25 Cr or ₹48 Lac';
     ['bedrooms', 'bathrooms', 'area_sqft'].forEach((k) => { if (!whole(String(v[k]))) er[k] = 'Whole number only'; });
     const urls = v.images.split('\n').map((s) => s.trim()).filter(Boolean);
-    if (urls.length > 12) er.images = 'Up to 12 images';
+    if (urls.length + storedImages.length + uploadFiles.length > 12) er.images = 'A property can have up to 12 images in total.';
     else if (urls.some((u) => !/^https?:\/\/\S+$/i.test(u))) er.images = 'Each line must be a full link starting with http:// or https://';
     setErr(er); setFail('');
     if (Object.keys(er).length) return;
     setBusy(true);
     try {
       const body = { ...v, title: v.title.trim(), property_type: v.property_subtype, city: v.city.trim(), state: v.state.trim(), price_label: v.price_label.trim(), images: urls };
-      const { data } = editing ? await api.put(`/properties/${id}`, body) : await api.post('/properties', body);
+      const { data } = savedId ? await api.put(`/properties/${savedId}`, body) : await api.post('/properties', body);
+      const propertyId = data.id;
+      if (!savedId) setCreatedId(propertyId);
+      for (const file of uploadFiles) {
+        const { data: uploaded } = await api.post(`/properties/${propertyId}/images`, file, { headers: { 'Content-Type': file.type } });
+        setStoredImages((current) => [...current, { ...uploaded.image, uploaded: true }]);
+        setUploadFiles((current) => current.filter((item) => item !== file));
+      }
       invalidate();
       nav(`/property/${data.id}`);
     } catch (x) { setFail(errMsg(x)); setBusy(false); }
@@ -93,10 +115,25 @@ export default function PropertyForm() {
           </Box>
           <TextField label="Description" value={v.description} onChange={set('description')} multiline minRows={4} inputProps={{ maxLength: 5000 }} />
           <TextField label="Image links (one per line)" value={v.images} onChange={set('images')} multiline minRows={3} error={!!err.images} helperText={err.images || 'The first image is the cover. Saving replaces the image links on this listing.'} placeholder="https://…" />
+          <Box>
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>Upload images from your device</Typography>
+            <Button component="label" variant="outlined" disabled={busy || storedImages.length + uploadFiles.length + v.images.split('\n').filter((s) => s.trim()).length >= 12}>
+              Choose images
+              <input hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={chooseImages} />
+            </Button>
+            <Typography variant="caption" display="block" sx={{ mt: 0.75 }}>Select multiple JPEG, PNG or WebP files (up to 4 MB each, 12 images total).</Typography>
+            {storedImages.length > 0 && <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.5 }}>
+              {storedImages.map((image) => <Box key={image.id || image.url} component="img" src={image.url} alt={image.alt || 'Property photo'} sx={{ width: 76, height: 60, objectFit: 'cover', borderRadius: 1 }} />)}
+            </Box>}
+            {uploadFiles.map((file) => <Stack key={`${file.name}-${file.lastModified}`} direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
+              <Typography variant="body2" noWrap sx={{ maxWidth: 280 }}>{file.name}</Typography>
+              <Button size="small" disabled={busy} onClick={() => setUploadFiles((current) => current.filter((item) => item !== file))}>Remove</Button>
+            </Stack>)}
+          </Box>
           {fail && <Alert severity="error">{fail}</Alert>}
           <Stack direction="row" spacing={1.5} justifyContent="flex-end">
             <Button component={Link} to="/admin/properties" disabled={busy}>Cancel</Button>
-            <Button type="submit" variant="contained" disabled={busy}>{busy ? 'Saving…' : editing ? 'Save changes' : 'Add property'}</Button>
+            <Button type="submit" variant="contained" disabled={busy}>{busy ? 'Saving…' : savedId ? 'Save changes' : 'Add property'}</Button>
           </Stack>
         </Stack>
       </Box>

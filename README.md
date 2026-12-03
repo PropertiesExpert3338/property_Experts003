@@ -198,4 +198,3 @@ Licences are as declared in `package-lock.json`. Other third-party resources use
 ### Licensing contact
 
 To request permission or a commercial licence, contact **PropertyBricks** (Tanmay Nirgude / Sahil Somani) at **sahilsomani654@gmail.com**.
-"# property_Experts003" 

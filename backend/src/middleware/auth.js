@@ -107,7 +107,19 @@ const requirePerm = (module, action = 'view') => async (req, res, next) => {
   }
 };
 
+const requireAnyPerm = (permissions) => async (req, res, next) => {
+  try {
+    const u = await load(req);
+    if (!u) return res.status(401).json({ error: 'Please sign in to continue.' });
+    if (!permissions.some(([module, action]) => can(u, module, action))) return res.status(403).json({ error: 'You do not have permission to do this.' });
+    req.user = u; next();
+  } catch (e) {
+    if (isDatabaseUnavailable(e)) return databaseUnavailable(res);
+    next(e);
+  }
+};
+
 // null = may see every record (administrators and "see all" staff); otherwise the staff member's own id.
 const scopeId = (user) => (user.role === 'admin' || user.see_all ? null : String(user.id));
 
-module.exports = { sign, optionalAuth, requireAuth, requireAdmin, requireCrm, requirePerm, scopeId };
+module.exports = { sign, optionalAuth, requireAuth, requireAdmin, requireCrm, requirePerm, requireAnyPerm, scopeId };

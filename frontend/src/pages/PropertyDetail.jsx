@@ -6,11 +6,14 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Alert, Box, Button, Chip, CircularProgress, Container, Skeleton, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, CircularProgress, Container, Dialog, DialogContent, IconButton, Skeleton, Stack, Typography } from '@mui/material';
 import BedOutlined from '@mui/icons-material/BedOutlined';
 import BathtubOutlined from '@mui/icons-material/BathtubOutlined';
 import SquareFootRounded from '@mui/icons-material/SquareFootRounded';
 import LocationOnOutlined from '@mui/icons-material/LocationOnOutlined';
+import ArrowBackIosNewRounded from '@mui/icons-material/ArrowBackIosNewRounded';
+import ArrowForwardIosRounded from '@mui/icons-material/ArrowForwardIosRounded';
+import CloseRounded from '@mui/icons-material/CloseRounded';
 import BackButton from '../components/BackButton';
 import EnquiryForm from '../components/EnquiryForm';
 import { StatusDot } from '../components/PropertyCard';
@@ -38,6 +41,8 @@ export default function PropertyDetail() {
   const [plot, setPlot] = useState(null);
   const [status, setStatus] = useState('loading'); // loading | ready | missing | error
   const [error, setError] = useState('');
+  const [galleryStart, setGalleryStart] = useState(0);
+  const [previewIndex, setPreviewIndex] = useState(null);
   const [plotRef, plotNear] = useInView('600px');
 
   const load = useCallback(() => {
@@ -50,9 +55,22 @@ export default function PropertyDetail() {
   }, [id]);
   useEffect(() => load(), [load]);
   useEffect(() => { document.title = p ? `${p.title} · propertybricks` : 'propertybricks'; }, [p]);
+  useEffect(() => { setGalleryStart(0); setPreviewIndex(null); }, [id]);
+  useEffect(() => {
+    if (previewIndex === null) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key === 'ArrowRight') setPreviewIndex((current) => (current + 1) % (p?.images.length || 1));
+      if (event.key === 'ArrowLeft') setPreviewIndex((current) => (current - 1 + (p?.images.length || 1)) % (p?.images.length || 1));
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewIndex, p?.images.length]);
 
   const savePlot = async (body) => { const { data } = await api.put(`/properties/${id}/plot`, body); clearApiCache(); setPlot(data.plot); };
   const removePlot = async () => { await api.delete(`/properties/${id}/plot`); clearApiCache(); setPlot(null); };
+  const photos = p?.images || [];
+  const stepGallery = (step) => setGalleryStart((start) => (start + step + photos.length) % photos.length);
+  const stepPreview = (step) => setPreviewIndex((current) => (current + step + photos.length) % photos.length);
 
   if (status === 'loading') return <Container sx={{ py: 12, textAlign: 'center' }}><CircularProgress aria-label="Loading property" /></Container>;
   if (status === 'error') return <Container sx={{ py: 10, maxWidth: 'sm' }}><Alert severity="error" action={<Button color="inherit" size="small" onClick={load}>Try again</Button>}>{error}</Alert></Container>;
@@ -76,11 +94,41 @@ export default function PropertyDetail() {
         </Box>
       </Stack>
 
-      {p.images.length > 0 && <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: p.images.length > 1 ? { xs: '1fr 1fr', md: '2fr 1fr' } : '1fr', gridTemplateRows: { md: p.images.length > 1 ? '232px 232px' : '464px' } }}>
-        {p.images.slice(0, 3).map((src, i) => (
-          <Box key={src} component="img" src={imgSrc(src, i === 0 ? 1200 : 800)} srcSet={imgSrcSet(src, i === 0 ? [640, 1000, 1400] : [400, 800])} sizes={i === 0 ? '(min-width:1200px) 780px, 100vw' : '(min-width:900px) 390px, 50vw'} loading={i === 0 ? 'eager' : 'lazy'} fetchPriority={i === 0 ? 'high' : 'auto'} decoding="async" alt={`${p.title}, photo ${i + 1}`} sx={{ width: '100%', display: 'block', objectFit: 'cover', borderRadius: '10px', bgcolor: '#e4e9e5', gridColumn: { xs: i === 0 ? '1 / 3' : 'auto', md: 'auto' }, gridRow: { md: i === 0 && p.images.length > 1 ? '1 / 3' : 'auto' }, height: { xs: i === 0 ? 220 : 120, md: '100%' } }} />
-        ))}
-      </Box>}
+      {photos.length > 0 && <>
+        <Box sx={{ position: 'relative' }}>
+          <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: photos.length > 2 ? { xs: '1fr 1fr', md: '2fr 1fr' } : photos.length === 2 ? '1fr 1fr' : '1fr', gridTemplateRows: { md: photos.length > 2 ? '232px 232px' : '464px' } }}>
+            {Array.from({ length: Math.min(3, photos.length) }, (_, i) => {
+              const imageIndex = (galleryStart + i) % photos.length;
+              const src = photos[imageIndex];
+              const main = i === 0;
+              return <Box key={`${imageIndex}-${src}`} component="button" type="button" onClick={() => setPreviewIndex(imageIndex)} aria-label={`Preview photo ${imageIndex + 1} of ${photos.length}`} sx={{ position: 'relative', display: 'block', width: '100%', minWidth: 0, border: 0, p: 0, overflow: 'hidden', borderRadius: '10px', bgcolor: '#e4e9e5', cursor: 'zoom-in', gridColumn: { xs: photos.length > 2 && main ? '1 / 3' : 'auto', md: 'auto' }, gridRow: { md: photos.length > 2 && main ? '1 / 3' : 'auto' }, height: { xs: photos.length > 2 && main ? 220 : photos.length === 1 ? 260 : 170, md: '100%' }, '&:hover img': { transform: 'scale(1.025)' }, '&:focus-visible': { outlineOffset: '-4px' } }}>
+                <Box component="img" src={imgSrc(src, main ? 1200 : 800)} srcSet={imgSrcSet(src, main ? [640, 1000, 1400] : [400, 800])} sizes={main ? '(min-width:1200px) 780px, 100vw' : '(min-width:900px) 390px, 50vw'} loading={main && galleryStart === 0 ? 'eager' : 'lazy'} fetchpriority={main && galleryStart === 0 ? 'high' : 'auto'} decoding="async" alt={`${p.title}, photo ${imageIndex + 1}`} sx={{ width: '100%', height: '100%', display: 'block', objectFit: 'cover', transition: 'transform .25s ease', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />
+              </Box>;
+            })}
+          </Box>
+          {photos.length > 1 && <>
+            <IconButton aria-label="Previous property photos" onClick={() => stepGallery(-1)} sx={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'white', bgcolor: 'rgba(16, 28, 24, .65)', '&:hover': { bgcolor: 'rgba(16, 28, 24, .85)' } }}><ArrowBackIosNewRounded /></IconButton>
+            <IconButton aria-label="Next property photos" onClick={() => stepGallery(1)} sx={{ position: 'absolute', right: 12, top: '50%', transform: 'translateY(-50%)', color: 'white', bgcolor: 'rgba(16, 28, 24, .65)', '&:hover': { bgcolor: 'rgba(16, 28, 24, .85)' } }}><ArrowForwardIosRounded /></IconButton>
+          </>}
+        </Box>
+        {photos.length > 1 && <Stack direction="row" alignItems="center" justifyContent="center" spacing={0.25} sx={{ mt: 1 }}>
+          {photos.map((_, index) => <IconButton key={index} aria-label={`Show property photo set ${index + 1}`} aria-pressed={galleryStart === index} onClick={() => setGalleryStart(index)} size="small" sx={{ p: 0.75 }}>
+            <Box sx={{ width: galleryStart === index ? 18 : 7, height: 7, borderRadius: 4, bgcolor: galleryStart === index ? 'primary.main' : 'text.disabled', transition: 'width .2s ease' }} />
+          </IconButton>)}
+          <Typography variant="caption" color="text.secondary" sx={{ ml: 1 }}>{galleryStart + 1} / {photos.length}</Typography>
+        </Stack>}
+        <Dialog open={previewIndex !== null} onClose={() => setPreviewIndex(null)} maxWidth="xl" fullWidth aria-label="Property photo preview" PaperProps={{ sx: { bgcolor: '#111', borderRadius: { xs: 0, sm: 2 }, overflow: 'hidden' } }}>
+          <DialogContent sx={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', p: 0, minHeight: { xs: '60vh', md: '78vh' }, bgcolor: '#111' }}>
+            {previewIndex !== null && <Box component="img" src={imgSrc(photos[previewIndex], 1800)} alt={`${p.title}, photo ${previewIndex + 1}`} sx={{ display: 'block', maxWidth: '100%', maxHeight: '82vh', objectFit: 'contain' }} />}
+            <IconButton aria-label="Close photo preview" onClick={() => setPreviewIndex(null)} sx={{ position: 'absolute', top: 12, right: 12, color: 'white', bgcolor: 'rgba(0,0,0,.5)', '&:hover': { bgcolor: 'rgba(0,0,0,.75)' } }}><CloseRounded /></IconButton>
+            {photos.length > 1 && <>
+              <IconButton aria-label="Previous photo" onClick={() => stepPreview(-1)} sx={{ position: 'absolute', left: { xs: 8, sm: 20 }, top: '50%', transform: 'translateY(-50%)', color: 'white', bgcolor: 'rgba(0,0,0,.5)', '&:hover': { bgcolor: 'rgba(0,0,0,.75)' } }}><ArrowBackIosNewRounded /></IconButton>
+              <IconButton aria-label="Next photo" onClick={() => stepPreview(1)} sx={{ position: 'absolute', right: { xs: 8, sm: 20 }, top: '50%', transform: 'translateY(-50%)', color: 'white', bgcolor: 'rgba(0,0,0,.5)', '&:hover': { bgcolor: 'rgba(0,0,0,.75)' } }}><ArrowForwardIosRounded /></IconButton>
+            </>}
+            <Typography variant="body2" sx={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', color: 'white', bgcolor: 'rgba(0,0,0,.55)', borderRadius: 5, px: 1.5, py: 0.5 }}>{previewIndex === null ? '' : `${previewIndex + 1} / ${photos.length}`}</Typography>
+          </DialogContent>
+        </Dialog>
+      </>}
 
       <Box sx={{ display: 'grid', gap: { xs: 3, md: 7 }, mt: { xs: 3, md: 5 }, gridTemplateColumns: { md: 'minmax(0, 1fr) 360px' }, alignItems: 'start' }}>
         <Box>

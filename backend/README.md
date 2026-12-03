@@ -29,5 +29,9 @@ Administrators add staff under **Admin → Staff & permissions** (name, email, p
 - **Dashboard**: the summary cards and monthly chart load first; the performance, breakdown and activity sections are requested only when they scroll near the screen (`GET /api/analytics?section=summary|performance|breakdown|activity`).
 - **Images** below the first photo use native lazy loading. Property pickers inside dialogs fetch their list only when a dialog first opens.
 
+## Property image uploads
+
+The property form accepts up to 12 images per listing. Staff need the Properties **Create** permission to upload photos to listings they create, or **Edit** permission to upload to other listings; administrators can upload to any listing. Uploads require Cloudflare R2 configuration (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, and `R2_PUBLIC_URL`) and migration `013_property_creator.sql`. Each JPEG, PNG, or WebP image may be up to 4 MB.
+
 ---
 © 2026 PropertyBricks. All Rights Reserved. Proprietary software; see the root [`LICENSE`](../LICENSE).
