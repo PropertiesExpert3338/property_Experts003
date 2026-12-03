@@ -26,8 +26,8 @@ export default function Header() {
     <AppBar position="sticky" elevation={0} color="inherit" sx={{ bgcolor: 'background.paper', borderBottom: '1px solid', borderColor: 'divider' }}>
       <Container maxWidth="lg" sx={{ px: { xs: 1.5, sm: 3 } }}>
         <Toolbar disableGutters sx={{ minHeight: { xs: 56, md: 68 }, gap: { xs: 1, md: 4 } }}>
-          <Box component={Link} to="/" aria-label="propertybricks home" sx={{ display: { xs: 'none', md: 'inline-flex' }, textDecoration: 'none' }}><Logo size={44} /></Box>
-          <Box component={Link} to="/" aria-label="propertybricks home" sx={{ display: { xs: 'inline-flex', md: 'none' }, textDecoration: 'none', minWidth: 0 }}><Logo size={34} /></Box>
+          <Box component={Link} to="/" aria-label="propertiesExperts home" sx={{ display: { xs: 'none', md: 'inline-flex' }, textDecoration: 'none' }}><Logo size={44} /></Box>
+          <Box component={Link} to="/" aria-label="propertiesExperts home" sx={{ display: { xs: 'inline-flex', md: 'none' }, textDecoration: 'none', minWidth: 0 }}><Logo size={34} /></Box>
           <Stack component="nav" aria-label="Main" direction="row" spacing={0.5} sx={{ display: { xs: 'none', md: 'flex' } }}>
             {links.map(([t, to]) => <Button key={t} component={Link} to={to} color="inherit" sx={{ color: 'text.secondary' }}>{t}</Button>)}
           </Stack>

@@ -1,23 +1,24 @@
-# PropertyBricks Brand License
+# propertiesExperts Brand License
 
 **Copyright © 2026 PropertyBricks. All Rights Reserved.**
 Owners: Tanmay Nirgude and Sahil Somani
 
 <!-- Website: [Your Website URL] -->
 
-This document covers the PropertyBricks brand identity. It is separate from, and in addition to, the software licence in [`LICENSE`](LICENSE).
+This document covers the current propertiesExperts identity and the legacy PropertyBricks brand assets. Both remain proprietary assets of the same owners. This is separate from, and in addition to, the software licence in [`LICENSE`](LICENSE).
 
 ## 1. What is covered
 
-The following are original brand assets of PropertyBricks and are proprietary:
+The following are original brand assets and are proprietary:
 
 | Asset | Description | Where it lives in this project |
 |---|---|---|
-| **Logo mark** | A geometric house/building symbol: a gold-gradient roof band over a stack of house-shaped "bricks" on a fixed grid. | `frontend/public/favicon.svg`, `frontend/src/components/Logo.jsx` (`LogoMark`) |
-| **Wordmark** | The name "PropertyBricks" set as *property* + italic *bricks*, in two tones, positioned beside the mark. | `frontend/src/components/Logo.jsx` (`Logo`) |
-| **Logo lock-up** | The mark and wordmark together, including their proportions, spacing, and colour pairing. | `frontend/src/components/Logo.jsx` |
-| **Colour identity** | The combination of deep green with golden-brown, as used in the logo and brand surfaces (see below). | `frontend/src/theme.js`, `frontend/src/components/footerData.js`, logo files |
-| **Associated visual assets** | Any other PropertyBricks-original graphics created for the brand. | as identified by the Owners |
+| **Current logo mark** | An overlapping, angular house-roof line mark in deep green and gold. | `frontend/public/favicon.svg`, `frontend/src/components/Logo.jsx` (`LogoMark`) |
+| **Current wordmark** | The name "propertiesExperts" set as *properties* + italic *Experts*, in two tones, positioned beside the mark. | `frontend/src/components/Logo.jsx` (`Logo`) |
+| **Current logo lock-up** | The mark and wordmark together, including their proportions, spacing, and colour pairing. | `frontend/src/components/Logo.jsx` |
+| **Legacy PropertyBricks identity** | The earlier house/building mark, wordmark, lock-up and associated original graphics. | Earlier project assets and brand materials |
+| **Colour identity** | The combination of deep green with gold, as used in the current logo and legacy brand materials (see below). | `frontend/src/theme.js`, `frontend/src/components/footerData.js`, logo files |
+| **Associated visual assets** | Any other original graphics created for either identity. | as identified by the Owners |
 
 ### Reference colours
 
@@ -45,13 +46,13 @@ You may not:
 2. **Modify** them, including recolouring, redrawing, re-proportioning, stretching, rotating, animating, adding or removing elements, or combining them with other marks.
 3. **Use them commercially**, including on products, packaging, advertising, listings, merchandise, or in any business name, domain name, or social media handle.
 4. **Redistribute** the logo files or source (including `favicon.svg` and the SVG geometry in `Logo.jsx`), or include them in templates, stock libraries, or datasets.
-5. **Imitate** the brand, or use any confusingly similar mark, name, or logo, or suggest affiliation with, or endorsement by, PropertyBricks.
+5. **Imitate** either identity, or use any confusingly similar mark, name, or logo, or suggest affiliation with, or endorsement by, propertiesExperts or PropertyBricks.
 6. **Remove or obscure** the copyright and proprietary notices in the logo files.
 
 ## 4. Permitted uses
 
-- Viewing the logo as displayed on the PropertyBricks website.
-- Plain-text, factual references to the name "PropertyBricks" (for example in news, reviews, or when describing a business relationship), provided they do not imply endorsement.
+- Viewing the logo as displayed on the propertiesExperts website.
+- Plain-text, factual references to either name (for example in news, reviews, or when describing a business relationship), provided they do not imply endorsement.
 - Any use the Owners approve in writing.
 
 ## 5. Requests
