@@ -6,7 +6,7 @@
  */
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Alert, Box, Button, Chip, CircularProgress, Container, Dialog, DialogContent, IconButton, Skeleton, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Container, Dialog, DialogContent, IconButton, Skeleton, Stack, Typography } from '@mui/material';
 import BedOutlined from '@mui/icons-material/BedOutlined';
 import BathtubOutlined from '@mui/icons-material/BathtubOutlined';
 import SquareFootRounded from '@mui/icons-material/SquareFootRounded';
@@ -84,7 +84,7 @@ export default function PropertyDetail() {
 
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'flex-end' }} spacing={{ xs: 1.5, md: 2 }} sx={{ mb: { xs: 2, md: 3 } }}>
         <Box>
-          <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 1 }}><Chip size="small" label={p.tag === 'New' ? 'Just added' : p.tag} color="primary" />{p.status && <StatusDot status={p.status} />}</Stack>
+          {p.status && <Box sx={{ mb: 1 }}><StatusDot status={p.status} /></Box>}
           <Typography variant="h1" sx={{ fontSize: { xs: 30, md: 52 } }}>{p.title}</Typography>
           <Stack direction="row" spacing={0.5} alignItems="center" color="text.secondary" sx={{ mt: 1 }}><LocationOnOutlined fontSize="small" /><span>{p.location}</span></Stack>
         </Box>

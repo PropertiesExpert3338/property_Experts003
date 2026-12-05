@@ -6,7 +6,7 @@
  */
 import { memo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Box, Chip, IconButton, Skeleton, Stack, Typography } from '@mui/material';
+import { Box, IconButton, Skeleton, Stack, Typography } from '@mui/material';
 import FavoriteBorderRounded from '@mui/icons-material/FavoriteBorderRounded';
 import FavoriteRounded from '@mui/icons-material/FavoriteRounded';
 import BedOutlined from '@mui/icons-material/BedOutlined';
@@ -52,7 +52,6 @@ const PropertyCard = memo(function PropertyCard({ p }) {
       <Box component={Link} to={`/property/${p.id}`} onMouseEnter={warm} onFocus={warm} onTouchStart={warm} sx={{ color: 'inherit', textDecoration: 'none', ...rowOnPhone }}>
         <Box sx={{ position: 'relative', aspectRatio: { sm: '4 / 3' }, minHeight: { xs: 98, sm: 0 }, overflow: 'hidden', bgcolor: '#e4e9e5' }}>
           {img && <Box component="img" src={imgSrc(img, 800)} srcSet={imgSrcSet(img, [240, 480, 800, 1200])} sizes="(min-width:1200px) 380px, (min-width:600px) 45vw, 104px" width="800" height="600" alt={p.title} loading="lazy" decoding="async" sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block', transition: 'transform .4s ease', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />}
-          <Chip size="small" label={p.tag === 'New' ? 'Just added' : p.tag} sx={{ position: 'absolute', left: { xs: 6, sm: 12 }, top: { xs: 'auto', sm: 12 }, bottom: { xs: 6, sm: 'auto' }, bgcolor: 'white', height: { xs: 20, sm: 24 }, fontSize: { xs: 10.5, sm: 13 }, '& .MuiChip-label': { px: { xs: 0.875, sm: 1 } } }} />
         </Box>
         <Box sx={{ p: { xs: '8px 10px', sm: 2.5 }, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
           <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>

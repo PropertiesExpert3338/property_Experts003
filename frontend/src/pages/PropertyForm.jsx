@@ -19,7 +19,7 @@ import { MAIN_TYPES, PROPERTY_TYPES } from '../config/propertyTypes';
 
 const TourEditor = lazy(() => import('../components/tour/TourEditor')); // only downloads when an existing property is opened for editing
 
-const EMPTY = { title: '', property_main_type: '', property_subtype: '', property_type: '', city: '', state: 'Maharashtra', price_label: '', bedrooms: '', bathrooms: '', area_sqft: '', status: 'Ready to move', tag: '', description: '', featured: false, images: '' };
+const EMPTY = { title: '', property_main_type: '', property_subtype: '', property_type: '', city: '', state: 'Maharashtra', price_label: '', bedrooms: '', bathrooms: '', area_sqft: '', status: 'Ready to move', description: '', featured: false, images: '' };
 const STATUSES = ['Ready to move', 'Under construction'];
 const whole = (s) => s === '' || /^\d{1,8}$/.test(s);
 
@@ -51,7 +51,7 @@ export default function PropertyForm() {
     let live = true;
     api.get(`/properties/${id}`).then(({ data: r }) => {
       if (!live) return;
-      setV({ title: r.title, property_main_type: r.property_main_type || '', property_subtype: r.property_subtype || r.property_type || '', property_type: r.property_subtype || r.property_type || '', city: r.city, state: r.state || '', price_label: r.price_label, bedrooms: r.bedrooms ?? '', bathrooms: r.bathrooms ?? '', area_sqft: r.area_sqft ?? '', status: r.status || '', tag: r.tag || '', description: r.description || '', featured: !!r.featured, images: (r.images || []).filter((i) => !i.uploaded).map((i) => i.url).join('\n') });
+      setV({ title: r.title, property_main_type: r.property_main_type || '', property_subtype: r.property_subtype || r.property_type || '', property_type: r.property_subtype || r.property_type || '', city: r.city, state: r.state || '', price_label: r.price_label, bedrooms: r.bedrooms ?? '', bathrooms: r.bathrooms ?? '', area_sqft: r.area_sqft ?? '', status: r.status || '', description: r.description || '', featured: !!r.featured, images: (r.images || []).filter((i) => !i.uploaded).map((i) => i.url).join('\n') });
       setStoredImages((r.images || []).filter((i) => i.uploaded));
       setState('ready');
     }).catch((e) => { if (live) { setState(e.response?.status === 404 ? 'missing' : 'ready'); setFail(errMsg(e, 'Could not load this property.')); } });
@@ -127,7 +127,6 @@ export default function PropertyForm() {
             <TextField label="Bathrooms" value={v.bathrooms} onChange={num('bathrooms')} error={!!err.bathrooms} helperText={err.bathrooms} inputProps={{ inputMode: 'numeric' }} />
             <TextField label="Area (sq.ft.)" value={v.area_sqft} onChange={num('area_sqft')} error={!!err.area_sqft} helperText={err.area_sqft} inputProps={{ inputMode: 'numeric' }} />
             <TextField select label="Status" value={v.status} onChange={set('status')}><MenuItem value="">Not set</MenuItem>{STATUSES.map((s) => <MenuItem key={s} value={s}>{s}</MenuItem>)}</TextField>
-            <TextField label="Label on card" value={v.tag} onChange={set('tag')} helperText="Optional, e.g. Premium or New" inputProps={{ maxLength: 30 }} />
             <FormControlLabel control={<Switch checked={v.featured} onChange={(e) => setV({ ...v, featured: e.target.checked })} />} label="Show first (featured)" />
           </Box>
           <TextField label="Description" value={v.description} onChange={set('description')} multiline minRows={4} inputProps={{ maxLength: 5000 }} />

@@ -34,7 +34,6 @@ export const fromApi = (r) => ({
   bathrooms: r.bathrooms ?? '–',
   area: r.area_sqft != null ? Number(r.area_sqft).toLocaleString('en-IN') : '–',
   status: r.status || '',
-  tag: r.tag || (r.featured ? 'Featured' : 'Listing'),
   description: r.description || '',
   featured: !!r.featured,
   hasTour: !!r.has_tour,

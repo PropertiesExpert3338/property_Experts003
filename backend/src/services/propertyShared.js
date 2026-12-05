@@ -18,7 +18,7 @@ const IMAGES = `COALESCE(json_agg(json_build_object('url',m.file_url,'alt',m.alt
 const JOIN = `LEFT JOIN media_files m ON m.property_id=p.id AND m.file_type='image'`;
 // The ONLY property columns the public website may receive. Never `p.*`: created_by (who listed it), listing_source (the
 // admin-only "client" marker) and listing_status stay on the server. Owner details are in another table, listing_owners.
-const PUBLIC_COLS = 'p.id,p.title,p.property_type,p.property_main_type,p.property_subtype,p.city,p.state,p.price_label,p.bedrooms,p.bathrooms,p.area_sqft,p.status,p.tag,p.description,p.featured,p.is_demo,p.property_address,p.created_at';
+const PUBLIC_COLS = 'p.id,p.title,p.property_type,p.property_main_type,p.property_subtype,p.city,p.state,p.price_label,p.bedrooms,p.bathrooms,p.area_sqft,p.status,p.description,p.featured,p.is_demo,p.property_address,p.created_at';
 const isId = (v) => /^\d{1,15}$/.test(String(v));
 const bad = (res, msg) => res.status(400).json({ error: msg });
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
@@ -42,7 +42,7 @@ function parseProperty(b) {
     city: text(b.city, 80).replace(/\s+/g, ' '),
     state: text(b.state, 80) || 'Maharashtra', price_label: text(b.price_label, 40),
     bedrooms: intOrNull(b.bedrooms), bathrooms: intOrNull(b.bathrooms), area_sqft: intOrNull(b.area_sqft),
-    status: text(b.status, 40) || null, tag: text(b.tag, 30) || null, description: text(b.description, 5000) || null,
+    status: text(b.status, 40) || null, description: text(b.description, 5000) || null,
     featured: b.featured === true || b.featured === 'true',
   };
   if (!p.title || p.title.length > 150) return { error: 'Title is required (150 characters maximum).' };
@@ -54,7 +54,7 @@ function parseProperty(b) {
   for (const k of ['bedrooms', 'bathrooms', 'area_sqft']) {
     if (p[k] !== null && !(Number.isInteger(p[k]) && p[k] >= 0 && p[k] <= 10000000)) return { error: `${k.replace('_', ' ')} must be a whole number.` };
   }
-  if ((p.description || '').length > 5000 || (p.status || '').length > 40 || (p.tag || '').length > 30) return { error: 'One of the text fields is too long.' };
+  if ((p.description || '').length > 5000 || (p.status || '').length > 40) return { error: 'One of the text fields is too long.' };
   let images = [];
   if (b.images !== undefined) {
     if (!Array.isArray(b.images) || b.images.length > MAX_IMAGES) return { error: 'Add up to 12 image links.' };
@@ -72,7 +72,7 @@ const canonicalCity = async (client, city) => {
   const r = await client.query('SELECT city FROM properties WHERE lower(btrim(city)) = lower($1) GROUP BY city ORDER BY COUNT(*) DESC, city LIMIT 1', [city]);
   return r.rows[0]?.city || city;
 };
-const FIELDS = ['title', 'property_main_type', 'property_subtype', 'property_type', 'city', 'state', 'price_label', 'bedrooms', 'bathrooms', 'area_sqft', 'status', 'tag', 'description', 'featured'];
+const FIELDS = ['title', 'property_main_type', 'property_subtype', 'property_type', 'city', 'state', 'price_label', 'bedrooms', 'bathrooms', 'area_sqft', 'status', 'description', 'featured'];
 
 /* Plot layouts: the drawing canvas is 600 x 400, 3 to 20 corners, one length per side. */
 function parsePlot(b) {
