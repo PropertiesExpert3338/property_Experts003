@@ -38,12 +38,15 @@ function presignUrl({ method = 'PUT', host, path, region = 'auto', service = 's3
 const CACHE_CONTROL = 'public, max-age=31536000, immutable'; // keys are random and never reused, so browsers and the CDN may keep them forever
 
 // Upload link for one object in the configured R2 bucket. Returns { url, headers } or null when R2 is not configured.
-function presignPut({ key, contentType, expires = 300, date }) {
+function presignPut({ key, contentType, contentLength, expires = 300, date }) {
   const { R2_ACCOUNT_ID: account, R2_ACCESS_KEY_ID: accessKeyId, R2_SECRET_ACCESS_KEY: secretAccessKey, R2_BUCKET_NAME: bucket } = process.env;
   if (!account || !accessKeyId || !secretAccessKey || !bucket) return null;
   const headers = { 'Content-Type': contentType, 'Cache-Control': CACHE_CONTROL };
+  if (Number.isInteger(contentLength) && contentLength > 0) headers['Content-Length'] = String(contentLength);
   const url = presignUrl({ method: 'PUT', host: `${account}.r2.cloudflarestorage.com`, path: `/${bucket}/${key}`, headers, expires, accessKeyId, secretAccessKey, date });
-  return { url, headers };
+  const requestHeaders = { ...headers };
+  delete requestHeaders['Content-Length']; // the browser supplies this forbidden header from the actual Blob size
+  return { url, headers: requestHeaders };
 }
 
 module.exports = { presignUrl, presignPut, CACHE_CONTROL };

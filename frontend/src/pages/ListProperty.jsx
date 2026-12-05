@@ -19,6 +19,7 @@ import { useFacets } from '../context/CatalogContext';
 import NotFoundBlock from '../components/NotFoundBlock';
 import CameraCapture from '../components/CameraCapture';
 import { prepareListingImage, uploadWithConcurrency } from '../lib/listingImageUpload';
+import { uploadListingImage } from '../lib/uploadListingImage';
 import { MAIN_TYPES, PROPERTY_TYPES } from '../config/propertyTypes';
 
 // The drawing tool and its maths only download when this page is opened and the section scrolls into use.
@@ -135,8 +136,8 @@ export default function ListProperty() {
       if (pendingFiles.length) setUploadProgress({ done: 0, total: pendingFiles.length });
       await uploadWithConcurrency(pendingFiles, async (file) => {
         const prepared = await prepareListingImage(file);
-        const { data: up } = await api.post(`/listings/${listingId}/images`, prepared, { headers: { 'Content-Type': prepared.type } });
-        setStored((cur) => [...cur, { ...up.image, id: up.image.id, url: up.image.url, uploaded: true }]);
+        const image = await uploadListingImage(`/listings/${listingId}/images`, prepared);
+        setStored((cur) => [...cur, { ...image, uploaded: true }]);
         setFiles((cur) => cur.filter((x) => x !== file));
         setUploadProgress((cur) => cur && { ...cur, done: cur.done + 1 });
       });

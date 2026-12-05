@@ -15,7 +15,7 @@ const router = express.Router();
 const db = require('../config/db');
 const { requireAuth } = require('../middleware/auth');
 const { publicCache } = require('../lib/cache');
-const { IMAGES, JOIN, PUBLIC_COLS, isId, bad, imageBody, text, parseProperty, canonicalCity, FIELDS, parsePlot, savePlot, deleteObjects, sceneKeys, handleImageUpload } = require('../services/propertyShared');
+const { IMAGES, JOIN, PUBLIC_COLS, isId, bad, imageBody, text, parseProperty, canonicalCity, FIELDS, parsePlot, savePlot, deleteObjects, sceneKeys, handleImageUpload, presignImageUpload, commitImageUpload } = require('../services/propertyShared');
 
 const MAX_LISTINGS = Math.max(Number(process.env.MAX_LISTINGS_PER_USER) || 10, 1);
 const SUBMIT_GAP_SECONDS = Math.max(Number(process.env.LISTING_SUBMIT_GAP_SECONDS) || 30, 1);
@@ -28,6 +28,11 @@ const createLimiter = rateLimit({
   skipFailedRequests: true, // a form with a typo (400) or a full account (403) does not start the 30 s wait; only a listing that was saved does
   keyGenerator: (req) => `listing:${req.user.id}`,
   message: { error: `Please wait ${SUBMIT_GAP_SECONDS} seconds before listing another property.` },
+});
+const imageUploadLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: (req) => `listing-images:${req.user.id}`,
+  message: { error: 'Too many photo uploads. Please wait a few minutes.' },
 });
 
 // Owner details. The phone is stored as +91XXXXXXXXXX after removing spaces, dashes, a leading 0, 91 or +91.
@@ -154,8 +159,10 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
 });
 
 // Photos: same checks as the admin upload (type, size, 12 maximum), but only for the owner's own client listing.
-router.post('/:id/images', requireAuth, imageBody, (req, res, next) => handleImageUpload(req, res, next,
-  (p) => (p.listing_source === 'client' && String(p.created_by) === String(req.user.id) ? true : 'hidden')));
+const mayUploadClientImage = (req) => (p) => (p.listing_source === 'client' && String(p.created_by) === String(req.user.id) ? true : 'hidden');
+router.post('/:id/images/presign', requireAuth, imageUploadLimiter, (req, res, next) => presignImageUpload(req, res, next, mayUploadClientImage(req)));
+router.post('/:id/images/commit', requireAuth, imageUploadLimiter, (req, res, next) => commitImageUpload(req, res, next, mayUploadClientImage(req)));
+router.post('/:id/images', requireAuth, imageBody, (req, res, next) => handleImageUpload(req, res, next, mayUploadClientImage(req)));
 
 router.delete('/:id/images/:imageId', requireAuth, async (req, res, next) => {
   try {

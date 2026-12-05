@@ -15,6 +15,7 @@ import { useFacets } from '../context/CatalogContext';
 import NotFoundBlock from '../components/NotFoundBlock';
 import CameraCapture from '../components/CameraCapture';
 import { prepareListingImage, uploadWithConcurrency } from '../lib/listingImageUpload';
+import { uploadListingImage } from '../lib/uploadListingImage';
 import { MAIN_TYPES, PROPERTY_TYPES } from '../config/propertyTypes';
 
 const TourEditor = lazy(() => import('../components/tour/TourEditor')); // only downloads when an existing property is opened for editing
@@ -93,8 +94,8 @@ export default function PropertyForm() {
       if (uploadFiles.length) setUploadProgress({ done: 0, total: uploadFiles.length });
       await uploadWithConcurrency(uploadFiles, async (file) => {
         const prepared = await prepareListingImage(file);
-        const { data: uploaded } = await api.post(`/properties/${propertyId}/images`, prepared, { headers: { 'Content-Type': prepared.type } });
-        setStoredImages((current) => [...current, { ...uploaded.image, uploaded: true }]);
+        const image = await uploadListingImage(`/properties/${propertyId}/images`, prepared);
+        setStoredImages((current) => [...current, { ...image, uploaded: true }]);
         setUploadFiles((current) => current.filter((item) => item !== file));
         setUploadProgress((current) => current && { ...current, done: current.done + 1 });
       });

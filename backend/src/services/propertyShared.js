@@ -8,9 +8,10 @@
 // so a listing is validated, photographed and drawn the same way whoever creates it.
 const crypto = require('crypto');
 const express = require('express');
-const { DeleteObjectCommand, PutObjectCommand } = require('@aws-sdk/client-s3');
+const { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand } = require('@aws-sdk/client-s3');
 const db = require('../config/db');
 const r2 = require('../config/r2');
+const { presignPut, CACHE_CONTROL } = require('../lib/r2Presign');
 const { isValidPropertyTypePair } = require('../config/propertyTypes');
 const { publicCache } = require('../lib/cache');
 
@@ -172,4 +173,111 @@ async function handleImageUpload(req, res, next, mayUpload) {
   } finally { client.release(); }
 }
 
-module.exports = { IMAGES, JOIN, PUBLIC_COLS, isId, bad, MAX_IMAGE_BYTES, MAX_IMAGES, IMAGE_TYPES, imageBody, text, intOrNull, parseProperty, canonicalCity, FIELDS, parsePlot, savePlot, deleteObjects, sceneKeys, loadTour, handleImageUpload };
+const imageUploadKey = (propertyId) => new RegExp(`^properties/${propertyId}/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\\.(jpg|png|webp)$`);
+const imageAccessError = (res, verdict) => verdict === 'hidden' || verdict === 'missing'
+  ? res.status(404).json({ error: 'Property not found' })
+  : res.status(403).json({ error: 'You do not have permission to add images to this property.' });
+
+async function presignImageUpload(req, res, next, mayUpload) {
+  try {
+    if (!isId(req.params.id)) return res.status(404).json({ error: 'Property not found' });
+    const type = String(req.body?.content_type || '').split(';')[0].trim().toLowerCase();
+    const size = Number(req.body?.size_bytes);
+    if (!IMAGE_TYPES[type]) return bad(res, 'Choose a JPEG, PNG or WebP image.');
+    if (!Number.isInteger(size) || size <= 0) return bad(res, 'The image size is missing.');
+    if (size > MAX_IMAGE_BYTES) return bad(res, 'Each image must be 4 MB or smaller.');
+
+    const property = (await db.query(
+      `SELECT p.id,p.created_by,p.listing_source,
+        (SELECT COUNT(*)::int FROM media_files WHERE property_id=p.id AND file_type='image') AS image_count
+       FROM properties p WHERE p.id=$1`, [req.params.id])).rows[0];
+    const verdict = property ? mayUpload(property) : 'missing';
+    if (verdict !== true) return imageAccessError(res, verdict);
+    if (property.image_count >= MAX_IMAGES) return bad(res, `A property can have up to ${MAX_IMAGES} images.`);
+    if (!r2 || !process.env.R2_BUCKET_NAME || !process.env.R2_PUBLIC_URL) {
+      return res.status(503).json({ error: 'Image uploads are not configured. Please contact the administrator.' });
+    }
+
+    const key = `properties/${req.params.id}/${crypto.randomUUID()}.${IMAGE_TYPES[type].ext}`;
+    const signed = presignPut({ key, contentType: type, contentLength: size, expires: 60 });
+    if (!signed) return res.status(503).json({ error: 'Image uploads are not configured. Please contact the administrator.' });
+    res.set('Cache-Control', 'private, no-store').json({ upload: { key, ...signed } });
+  } catch (e) { next(e); }
+}
+
+async function commitImageUpload(req, res, next, mayUpload) {
+  let client;
+  let objectKey;
+  let transaction = false;
+  let cleanupObject = false;
+  let keepObject = false;
+  try {
+    if (!isId(req.params.id)) return res.status(404).json({ error: 'Property not found' });
+    objectKey = typeof req.body?.key === 'string' ? req.body.key : '';
+    const match = imageUploadKey(req.params.id).exec(objectKey);
+    if (!match) return bad(res, 'That file does not belong to this listing.');
+    if (!r2 || !process.env.R2_BUCKET_NAME || !process.env.R2_PUBLIC_URL) {
+      return res.status(503).json({ error: 'Image uploads are not configured. Please contact the administrator.' });
+    }
+
+    const property = (await db.query('SELECT id,title,created_by,listing_source FROM properties WHERE id=$1', [req.params.id])).rows[0];
+    const verdict = property ? mayUpload(property) : 'missing';
+    if (verdict !== true) return imageAccessError(res, verdict);
+    const registered = await db.query('SELECT id FROM media_files WHERE object_key=$1', [objectKey]);
+    if (registered.rowCount) return bad(res, 'This upload was already saved.');
+    cleanupObject = true;
+
+    const head = await r2.send(new HeadObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: objectKey }))
+      .catch((e) => (e?.$metadata?.httpStatusCode === 404 || e?.name === 'NotFound' ? null : Promise.reject(e)));
+    if (!head) return bad(res, 'The file did not arrive. Please upload it again.');
+    const mimeType = String(head.ContentType || '').split(';')[0].trim().toLowerCase();
+    const imageType = IMAGE_TYPES[mimeType];
+    if (!imageType || imageType.ext !== match[2]) return bad(res, 'The uploaded file type is invalid.');
+    if (!Number.isInteger(Number(head.ContentLength)) || Number(head.ContentLength) <= 0 || Number(head.ContentLength) > MAX_IMAGE_BYTES) {
+      return bad(res, 'Each image must be 4 MB or smaller.');
+    }
+    const stored = await r2.send(new GetObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: objectKey, Range: 'bytes=0-11' }));
+    const signature = Buffer.from(await stored.Body.transformToByteArray());
+    if (!imageType.matches(signature)) return bad(res, 'The uploaded file is not a valid image.');
+
+    client = await db.connect();
+    await client.query('BEGIN'); transaction = true;
+    const locked = await client.query('SELECT id,title,created_by,listing_source FROM properties WHERE id=$1 FOR UPDATE', [req.params.id]);
+    const current = locked.rows[0];
+    const currentVerdict = current ? mayUpload(current) : 'missing';
+    if (currentVerdict !== true) {
+      await client.query('ROLLBACK'); transaction = false;
+      return imageAccessError(res, currentVerdict);
+    }
+    const existing = await client.query('SELECT id FROM media_files WHERE object_key=$1', [objectKey]);
+    if (existing.rowCount) {
+      await client.query('ROLLBACK'); transaction = false;
+      cleanupObject = false;
+      return bad(res, 'This upload was already saved.');
+    }
+    const count = await client.query("SELECT COUNT(*)::int AS n FROM media_files WHERE property_id=$1 AND file_type='image'", [req.params.id]);
+    if (count.rows[0].n >= MAX_IMAGES) {
+      await client.query('ROLLBACK'); transaction = false;
+      return bad(res, `A property can have up to ${MAX_IMAGES} images.`);
+    }
+    const start = await client.query("SELECT COALESCE(MAX(sort_order)+1,0) AS n FROM media_files WHERE property_id=$1 AND file_type='image'", [req.params.id]);
+    const fileUrl = `${process.env.R2_PUBLIC_URL.replace(/\/+$/, '')}/${objectKey}`;
+    const inserted = await client.query(
+      `INSERT INTO media_files(property_id,file_name,object_key,file_type,mime_type,file_size,file_url,alt_text,sort_order)
+       VALUES($1,$2,$3,'image',$4,$5,$6,$7,$8)
+       RETURNING id,file_name,file_url AS url,alt_text,sort_order`,
+      [req.params.id, `property-${req.params.id}-${crypto.randomUUID()}.${imageType.ext}`, objectKey, mimeType, Number(head.ContentLength), fileUrl, `${current.title} property photo`, Number(start.rows[0].n)]
+    );
+    await client.query('COMMIT'); transaction = false; keepObject = true;
+    publicCache.clear();
+    res.status(201).json({ image: inserted.rows[0] });
+  } catch (e) {
+    if (transaction) await client.query('ROLLBACK').catch(() => {});
+    next(e);
+  } finally {
+    client?.release();
+    if (cleanupObject && !keepObject) await deleteObjects([objectKey]);
+  }
+}
+
+module.exports = { IMAGES, JOIN, PUBLIC_COLS, isId, bad, MAX_IMAGE_BYTES, MAX_IMAGES, IMAGE_TYPES, imageBody, text, intOrNull, parseProperty, canonicalCity, FIELDS, parsePlot, savePlot, deleteObjects, sceneKeys, loadTour, handleImageUpload, presignImageUpload, commitImageUpload };

@@ -155,9 +155,9 @@ Signed-in visitors (Google or email) can list their own property from **List you
 | `GOOGLE_CLIENT_ID` (backend) and `VITE_GOOGLE_CLIENT_ID` (frontend) | empty | Needed for the "Continue with Google" button in the sign-in pop-up |
 | `R2_*` | empty | Photos and panorama pictures are stored in R2; the upload page needs them (see the R2 section above) |
 
-### R2 CORS rule (required for 360° tours)
+### R2 CORS rule (required for listing photos and 360° tours)
 
-Panorama pictures go from the browser straight to R2 and are read back by the viewer, so the bucket needs a CORS rule for your frontend origin. In Cloudflare: R2 → your bucket → Settings → CORS policy:
+Listing photos and panorama pictures go from the browser straight to R2, so the bucket needs a CORS rule for your frontend origin. In Cloudflare: R2 → your bucket → Settings → CORS policy:
 
 ```json
 [

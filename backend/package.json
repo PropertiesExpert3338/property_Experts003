@@ -13,6 +13,7 @@
     "bulk-upload": "node scripts/bulkUpload.js",
     "create-admin": "node scripts/createAdmin.js",
     "jobs": "node scripts/runJobs.js",
+    "test:images": "node tests/images.unit.test.js",
     "test:security": "node tests/security.test.js",
     "test:listings": "node tests/listings.test.js",
     "test:panoramas": "node tests/panoramas.unit.test.js",

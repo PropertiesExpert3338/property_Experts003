@@ -5,12 +5,19 @@
  * prohibited. See the LICENSE file in the project root.
  */
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const db = require('../config/db');
 const { requirePerm, requireAnyPerm, requireAdmin, optionalAuth } = require('../middleware/auth');
 const { can } = require('../config/permissions');
 const { publicCache } = require('../lib/cache');
-const { IMAGES, JOIN, PUBLIC_COLS, isId, bad, imageBody, parseProperty, canonicalCity, FIELDS, parsePlot, savePlot, deleteObjects, sceneKeys, loadTour, handleImageUpload } = require('../services/propertyShared');
+const { IMAGES, JOIN, PUBLIC_COLS, isId, bad, imageBody, parseProperty, canonicalCity, FIELDS, parsePlot, savePlot, deleteObjects, sceneKeys, loadTour, handleImageUpload, presignImageUpload, commitImageUpload } = require('../services/propertyShared');
+
+const imageUploadLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: (req) => `property-images:${req.user.id}`,
+  message: { error: 'Too many photo uploads. Please wait a few minutes.' },
+});
 
 // Public reads are answered from memory for a few seconds (and merged when many people ask at once). Every write below calls
 // publicCache.clear(). `no-cache` + the automatic ETag means a browser asks "has this changed?" and gets a tiny 304 reply when not.
@@ -220,11 +227,15 @@ router.post('/', requirePerm('properties', 'create'), async (req, res, next) => 
   } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); } finally { client.release(); }
 });
 
-router.post('/:id/images', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), imageBody, (req, res, next) => handleImageUpload(req, res, next, (p) => {
+const mayUploadPropertyImage = (req) => (p) => {
   const mayEditAny = can(req.user, 'properties', 'edit');
   const isCreator = can(req.user, 'properties', 'create') && String(p.created_by) === String(req.user.id);
   return mayEditAny || isCreator;
-}));
+};
+
+router.post('/:id/images/presign', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), imageUploadLimiter, (req, res, next) => presignImageUpload(req, res, next, mayUploadPropertyImage(req)));
+router.post('/:id/images/commit', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), imageUploadLimiter, (req, res, next) => commitImageUpload(req, res, next, mayUploadPropertyImage(req)));
+router.post('/:id/images', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), imageBody, (req, res, next) => handleImageUpload(req, res, next, mayUploadPropertyImage(req)));
 
 router.put('/:id', requirePerm('properties', 'edit'), async (req, res, next) => {
   if (!isId(req.params.id)) return res.status(404).json({ error: 'Property not found' });
