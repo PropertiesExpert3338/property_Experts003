@@ -18,6 +18,7 @@ import BackButton from '../components/BackButton';
 import EnquiryForm from '../components/EnquiryForm';
 import { StatusDot } from '../components/PropertyCard';
 import NotFoundBlock from '../components/NotFoundBlock';
+import TourSection from '../components/tour/TourSection';
 import { useAuth } from '../context/AuthContext';
 import { api, cachedGet, clearApiCache, errMsg } from '../lib/api';
 import { useInView } from '../lib/useInView';
@@ -54,7 +55,7 @@ export default function PropertyDetail() {
     return () => { live = false; };
   }, [id]);
   useEffect(() => load(), [load]);
-  useEffect(() => { document.title = p ? `${p.title} · propertybricks` : 'propertybricks'; }, [p]);
+  useEffect(() => { document.title = p ? `${p.title} · propertiesExperts` : 'propertiesExperts'; }, [p]);
   useEffect(() => { setGalleryStart(0); setPreviewIndex(null); }, [id]);
   useEffect(() => {
     if (previewIndex === null) return undefined;
@@ -143,6 +144,8 @@ export default function PropertyDetail() {
           <Box sx={{ maxWidth: 680, borderTop: '1px solid', borderColor: 'divider' }}>
             <Row k="Property type" v={p.type} /><Row k="Status" v={p.status} /><Row k="Location" v={p.location} /><Row k="Built-up area" v={`${p.area} sq.ft.`} /><Row k="Listing ID" v={`HV-${String(p.id).padStart(4, '0')}`} />
           </Box>
+          {/* Only listings that have a tour show this; the viewer itself loads when the button is pressed. */}
+          {p.hasTour && <TourSection key={p.id} propertyId={p.id} />}
         </Box>
         <Box id="enquire" sx={{ position: { md: 'sticky' }, top: 92, scrollMarginTop: 68, bgcolor: 'white', border: '1px solid', borderColor: 'divider', borderRadius: '10px', p: { xs: 2, md: 3 } }}>
           <Typography variant="h5" component="h2" sx={{ fontFamily: 'Newsreader, Georgia, serif', fontWeight: 500, mb: 0.5 }}>Interested in this property?</Typography>

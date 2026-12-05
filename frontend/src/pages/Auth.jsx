@@ -12,6 +12,8 @@ import { useAuth } from '../context/AuthContext';
 import { suggestEmail } from '../lib/emailCheck';
 import GoogleButton from '../components/GoogleButton';
 
+const home = (u) => u.access.home; // where each kind of account lands after signing in
+
 function AuthPage({ mode }) {
   const signup = mode === 'register';
   const { user, login, register, loginWithGoogle } = useAuth();
@@ -21,7 +23,7 @@ function AuthPage({ mode }) {
   const [err, setErr] = useState({});
   const [fail, setFail] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { document.title = `${signup ? 'Create account' : 'Sign in'} · propertybricks`; }, [signup]);
+  useEffect(() => { document.title = `${signup ? 'Create account' : 'Sign in'} · propertiesExperts`; }, [signup]);
   if (user) return <Navigate to={from || user.access.home} replace />;
 
   const submit = async (e) => {

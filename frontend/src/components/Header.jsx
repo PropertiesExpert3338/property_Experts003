@@ -12,12 +12,14 @@ import CloseRounded from '@mui/icons-material/CloseRounded';
 import { useAuth } from '../context/AuthContext';
 import { MAIN_TYPES } from '../config/propertyTypes';
 import Logo from './Logo';
+import useStartListing from '../lib/useStartListing';
 
 export default function Header() {
   const [open, setOpen] = useState(false);
   const [anchor, setAnchor] = useState(null);
   const { user, canCrm, can, logout } = useAuth();
   const nav = useNavigate();
+  const startListing = useStartListing();
   const links = [...MAIN_TYPES.map((type) => [type, `/?type=${encodeURIComponent(type)}#listings`]), ['Contact', '/contact']];
   const signOut = () => { setAnchor(null); setOpen(false); logout(); nav('/'); };
   const first = user?.name?.split(' ')[0];
@@ -32,15 +34,17 @@ export default function Header() {
             {links.map(([t, to]) => <Button key={t} component={Link} to={to} color="inherit" sx={{ color: 'text.secondary' }}>{t}</Button>)}
           </Stack>
           <Box sx={{ flex: 1 }} />
-          {can('properties', 'create') && <Button component={Link} to="/admin/properties/new" color="inherit" sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>List a property</Button>}
+          <Button variant="outlined" onClick={startListing} sx={{ display: { xs: 'none', sm: 'inline-flex' }, whiteSpace: 'nowrap' }}>List your property</Button>
           {user ? (
             <>
               <Button variant="outlined" onClick={(e) => setAnchor(e.currentTarget)} aria-haspopup="menu" sx={{ display: { xs: 'none', sm: 'inline-flex' } }}>{first}</Button>
               <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
                 <Box sx={{ px: 2, py: 1 }}><Typography sx={{ fontWeight: 600 }}>{user.name}</Typography><Typography variant="caption" color="text.secondary">{user.access.label}</Typography></Box>
                 <Divider />
+                <MenuItem component={Link} to="/my-listings" onClick={() => setAnchor(null)}>My listings</MenuItem>
                 {canCrm && <MenuItem component={Link} to="/admin" onClick={() => setAnchor(null)}>Admin dashboard</MenuItem>}
                 {can('prospects', 'view') && <MenuItem component={Link} to="/admin/crm/prospects" onClick={() => setAnchor(null)}>CRM</MenuItem>}
+                {can('properties', 'create') && <MenuItem component={Link} to="/admin/properties/new" onClick={() => setAnchor(null)}>Add property (admin)</MenuItem>}
                 <MenuItem onClick={signOut}>Sign out</MenuItem>
               </Menu>
             </>
@@ -57,11 +61,12 @@ export default function Header() {
             <IconButton aria-label="Close menu" onClick={() => setOpen(false)}><CloseRounded /></IconButton>
           </Stack>
           <List sx={{ flex: 1, overflowY: 'auto', py: 1 }}>
-            {[...links, ...(canCrm ? [['Admin dashboard', '/admin']] : []), ...(can('prospects', 'view') ? [['CRM', '/admin/crm/prospects']] : []), ...(can('properties', 'create') ? [['List a property', '/admin/properties/new']] : [])].map(([t, to]) => (
+            {[...links, ...(user ? [['My listings', '/my-listings']] : []), ...(canCrm ? [['Admin dashboard', '/admin']] : []), ...(can('prospects', 'view') ? [['CRM', '/admin/crm/prospects']] : []), ...(can('properties', 'create') ? [['Add property (admin)', '/admin/properties/new']] : [])].map(([t, to]) => (
               <ListItemButton key={t} component={Link} to={to} onClick={() => setOpen(false)} sx={{ minHeight: 52, px: 2.5 }}><ListItemText primary={t} primaryTypographyProps={{ fontWeight: 600, fontSize: 16 }} /></ListItemButton>
             ))}
           </List>
           <Box sx={{ p: 2, borderTop: '1px solid', borderColor: 'divider' }}>
+            <Button fullWidth size="large" variant="outlined" onClick={() => { setOpen(false); startListing(); }} sx={{ mb: 1.5 }}>List your property</Button>
             {user
               ? <Button fullWidth size="large" variant="outlined" onClick={signOut}>Sign out ({first})</Button>
               : <Button fullWidth size="large" component={Link} to="/login" variant="contained" onClick={() => setOpen(false)}>Sign in</Button>}

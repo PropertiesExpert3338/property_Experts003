@@ -108,7 +108,7 @@ If mail isn't configured or the mail service is down, the visitor's form still s
 - Root directory: `backend`
 - Build command: `npm install`
 - Start command: `npm start`
-- Environment variables: `NODE_ENV=production`, `DATABASE_URL`, `FRONTEND_URL` (your Vercel origin), and R2 variables if using uploads.
+- Environment variables: `NODE_ENV=production`, `DATABASE_URL`, `FRONTEND_URL` (your Vercel origin), `JWT_SECRET`, `GOOGLE_CLIENT_ID`, and the R2 variables (needed for listing photos and 360° tours). The optional listing/tour limits are in `render.yaml` and explained in "List your property and 360° tours".
 - Render free web services can spin down when idle and have ephemeral local filesystems. Do not store user uploads on the Render filesystem.
 
 ### Vercel frontend
@@ -116,7 +116,7 @@ If mail isn't configured or the mail service is down, the visitor's form still s
 - Framework: Vite
 - Build command: `npm run build`
 - Output directory: `dist`
-- Environment variable: `VITE_API_URL=https://YOUR-RENDER-SERVICE.onrender.com/api`
+- Environment variables: `VITE_API_URL=https://YOUR-RENDER-SERVICE.onrender.com/api` and `VITE_GOOGLE_CLIENT_ID` (same value as the backend `GOOGLE_CLIENT_ID`)
 - `vercel.json` includes an SPA rewrite.
 
 ## Cloudflare R2 media storage
@@ -140,6 +140,50 @@ The uploader supports images, common video formats and PDFs, uses multipart uplo
 
 For private files, do not expose a public R2 bucket URL. Use authenticated authorization and short-lived presigned URLs instead. The sample app uses public demo image references.
 
+## List your property and 360° tours
+
+Signed-in visitors (Google or email) can list their own property from **List your property** (`/list-property`) and manage it under **My listings**. Admins see a **Client** chip, owner details and the leads of each client listing under Admin → Properties. Rooms can be added as a 360° tour (Upload Panorama); visitors open it with **View 360° tour** on the property page.
+
+### Settings (backend `.env` locally, Render environment variables in production)
+
+| Variable | Default | What it does |
+|---|---|---|
+| `LISTING_AUTO_PUBLISH` | `true` | `true`: a client's listing is live at once and an admin can unpublish it. `false`: it waits as "pending" until an admin publishes it |
+| `MAX_LISTINGS_PER_USER` | `10` | Most listings one account can have |
+| `LISTING_SUBMIT_GAP_SECONDS` | `30` | Wait between two new listings from one account |
+| `MAX_PANORAMA_SCENES` | `8` | Most rooms in one tour |
+| `GOOGLE_CLIENT_ID` (backend) and `VITE_GOOGLE_CLIENT_ID` (frontend) | empty | Needed for the "Continue with Google" button in the sign-in pop-up |
+| `R2_*` | empty | Photos and panorama pictures are stored in R2; the upload page needs them (see the R2 section above) |
+
+### R2 CORS rule (required for 360° tours)
+
+Panorama pictures go from the browser straight to R2 and are read back by the viewer, so the bucket needs a CORS rule for your frontend origin. In Cloudflare: R2 → your bucket → Settings → CORS policy:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://YOUR-FRONTEND-DOMAIN", "http://localhost:5173"],
+    "AllowedMethods": ["GET", "HEAD", "PUT"],
+    "AllowedHeaders": ["Content-Type", "Cache-Control"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+Use the exact origin (no trailing slash, no `*`). Without `PUT`, uploads fail in the browser; without `GET`, the picture downloads but the viewer cannot draw it. If the bucket is served through a custom domain, the rule must be applied to that bucket, and `R2_PUBLIC_URL` must be that domain.
+
+### Rollout: migrations first, on a branch
+
+1. In Neon, create a **branch** of the production database and set its connection string as `DATABASE_URL` in `backend/.env`.
+2. `cd backend && npm run migrate` runs `014_client_listings.sql`, `015_panoramas.sql` and `016_price_lakh.sql` (a stored price number that makes budget filters and price sorting fast; the public listing queries need it, so run migrations before deploying the new backend). Run it a second time: it must finish with no error (all are safe to repeat).
+3. Check that existing listings are untouched: `SELECT listing_source, listing_status, COUNT(*) FROM properties GROUP BY 1,2;` should show only `admin | published`.
+4. Run the tests against the branch. Start the API with `AUTH_RATE_LIMIT=1000 API_RATE_LIMIT=100000 LISTING_SUBMIT_GAP_SECONDS=1`, and give **each** suite a fresh database (the tests create users, enquiries and listings, and the second suite is confused by the first one's data) (see `SECURITY.md`, section 7): `npm run test:listings`, `npm run test:panoramas`, `npm run test:security`. Use a throwaway database for these, not production data.
+5. Put the R2 variables and the CORS rule in place, deploy the backend (Render), then the frontend (Vercel).
+6. Point `DATABASE_URL` in Render at production and run `npm run migrate` there once. Delete the Neon branch when you are done.
+7. Smoke test on the live site: sign in with Google, list a property with a photo, a plot and two rooms with an arrow between them, open it on the public page, then unpublish and delete it from the admin and My listings pages.
+
+Privacy: the owner's name, phone and residential address are stored in a separate table (`listing_owners`), are shown only to the owner and to administrators, and never appear in a public response. The upload page says so and the site footer repeats it.
+
 ## Property images
 
 The demo catalogue contains 8 illustrative property listings and 24 distinct individual image URLs (three unique photos per property), sourced from individual Unsplash and Pexels image endpoints. The images are remote references, not bundled image files. Before commercial use, review each source's current license and any attribution requirements, download/import approved originals, upload them to R2, and replace the remote URLs with your R2 URLs. The Pexels photo pages used as references identify the selected photos as free stock; licensing should still be rechecked before production use.
@@ -149,7 +193,9 @@ The demo catalogue contains 8 illustrative property listings and 24 distinct ind
 - Restrict CORS to the exact deployed frontend origin.
 - Keep `.env` out of Git; use secret environment variables.
 - Authentication and admin-only writes are in place; review `JWT_SECRET` and the admin password before launch.
-- Add server-side upload validation, MIME sniffing, per-user quotas and rate limits.
+- Add server-side upload validation, MIME sniffing, per-user quotas and rate limits. (Done for client listings and panoramas: type, size and real pixel-size checks, per-user limits and rate limits; see "List your property and 360° tours".)
+- Set the R2 CORS rule (GET, HEAD, PUT from your frontend origin) before enabling 360° tours.
+- Decide `LISTING_AUTO_PUBLISH` (`true` = live at once, `false` = admin approval first).
 - Use private buckets and signed URLs for non-public documents.
 - Add backups and database migration discipline.
 - Verify every demo price, address and availability field before replacing demo labels.
@@ -198,3 +244,29 @@ Licences are as declared in `package-lock.json`. Other third-party resources use
 ### Licensing contact
 
 To request permission or a commercial licence, contact **PropertyBricks** (Tanmay Nirgude / Sahil Somani) at **sahilsomani654@gmail.com**.
+
+
+
+run guid:
+cd property_Experts003\backend
+copy .env.example .env
+npm install
+
+DATABASE_URL=your Neon (or local Postgres) connection string
+JWT_SECRET=any random text, 32 characters or more
+FRONTEND_URL=http://localhost:5173
+ADMIN_EMAIL=you@example.com
+ADMIN_PASSWORD=a password of 10+ characters
+
+npm run migrate        # creates the tables, including the new 016 price column
+
+          # adds the 8 demo properties (optional, run once only)
+npm run create-admin   # creates your admin login
+npm run dev            # starts the API on http://localhost:5000
+
+cd property_Experts003\frontend
+copy .env.example .env
+npm install
+npm run dev
+
+VITE_API_URL=http://localhost:5000/api

@@ -219,7 +219,7 @@ export default function TeamPage() {
       setRows(u.data.data); setModules(c.data.modules);
     } catch (e) { setError(errMsg(e)); }
   }, []);
-  useEffect(() => { document.title = 'Staff · propertybricks'; load(); }, [load]);
+  useEffect(() => { document.title = 'Staff · propertiesExperts'; load(); }, [load]);
 
   const setActive = async (u, active) => {
     const before = rows; setRows(rows.map((r) => (r.id === u.id ? { ...r, active } : r)));

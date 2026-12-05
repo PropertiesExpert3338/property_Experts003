@@ -23,7 +23,7 @@ export default function CustomersPage() {
   const [q, setQ] = useState(''); const [dq, setDq] = useState(''); const [stage, setStage] = useState(''); const [page, setPage] = useState(1);
   const [res, setRes] = useState(null); const [error, setError] = useState(''); const [loading, setLoading] = useState(true);
   const seq = useRef(0);
-  useEffect(() => { document.title = 'Customers · propertybricks CRM'; }, []);
+  useEffect(() => { document.title = 'Customers · propertiesExperts CRM'; }, []);
   useEffect(() => { const t = setTimeout(() => { setDq(q.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [q]);
 
   const load = useCallback(async () => {

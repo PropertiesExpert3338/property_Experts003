@@ -11,6 +11,8 @@ const cors = require('cors');
 const helmet = require('helmet');
 const compression = require('compression');
 const properties = require('./routes/properties');
+const listings = require('./routes/listings');
+const panoramas = require('./routes/panoramas');
 const media = require('./routes/media');
 const auth = require('./routes/auth');
 const enquiries = require('./routes/enquiries');
@@ -36,11 +38,13 @@ app.use(helmet());
 app.use(compression()); // gzip every JSON / text response: listing pages shrink by roughly 80-90%
 app.use(express.json({ limit: '1mb' }));
 // Overall ceiling per IP for every API call (the sign-in and enquiry forms have tighter limits of their own).
-app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: 300, standardHeaders: 'draft-7', legacyHeaders: false, skip: (req) => req.path === '/health', message: { error: 'Too many requests. Please slow down.' } }));
-app.get('/', (_req, res) => res.json({ status: 'success', message: 'PropertyBricks Backend is running!' }));
+app.use('/api', rateLimit({ windowMs: 60 * 1000, limit: Math.max(Number(process.env.API_RATE_LIMIT) || 300, 1), standardHeaders: 'draft-7', legacyHeaders: false, skip: (req) => req.path === '/health', message: { error: 'Too many requests. Please slow down.' } }));
+app.get('/', (_req, res) => res.json({ status: 'success', message: 'propertiesExperts Backend is running!' }));
 app.get('/api/health', (_req,res)=>res.json({ok:true,service:'estate-api'}));
 app.use('/api/auth', auth);
 app.use('/api/properties', properties);
+app.use('/api/listings', listings);
+app.use('/api/panoramas', panoramas);
 app.use('/api/enquiries', enquiries);
 app.use('/api/crm', crm);
 app.use('/api/users', users);

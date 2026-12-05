@@ -11,7 +11,7 @@ import EmailRounded from '@mui/icons-material/EmailRounded';
 import Logo from './Logo';
 import MobileFooter from './MobileFooter';
 import { MAIN_TYPES } from '../config/propertyTypes';
-import { CONTACT, SOCIALS, GOLD, MUTED, COPYRIGHT_NOTICE } from './footerData';
+import { CONTACT, SOCIALS, GOLD, MUTED, COPYRIGHT_NOTICE, PRIVACY_NOTICE } from './footerData';
 const linkSx = { color: MUTED, fontSize: 14, py: { xs: 0.75, md: 0 }, textDecoration: 'none', transition: 'color .2s', '&:hover': { color: 'white' } };
 
 const Heading = ({ children }) => (
@@ -55,7 +55,7 @@ function DesktopFooter() {
           </Box>
           <Box sx={{ gridColumn: { xs: 'auto', sm: '1 / 3', md: 'auto' } }}>
             <Heading>About</Heading>
-            <Typography sx={{ color: MUTED, fontSize: 14, lineHeight: 1.7 }}>propertybricks helps families and investors find homes across Maharashtra. Every listing shows the details that matter, so you can compare options with confidence and visit only the ones worth your time.</Typography>
+            <Typography sx={{ color: MUTED, fontSize: 14, lineHeight: 1.7 }}>propertiesExperts helps families and investors find homes across Maharashtra. Every listing shows the details that matter, so you can compare options with confidence and visit only the ones worth your time.</Typography>
             <Stack component="ul" spacing={0.75} sx={{ listStyle: 'none', p: 0, m: 0, mt: 1.5, display: { xs: 'none', sm: 'flex' } }}>
               {ABOUT_FACTS.map((f) => (
                 <Stack key={f} component="li" direction="row" spacing={1} alignItems="flex-start" sx={{ color: MUTED, fontSize: 13.5 }}>
@@ -75,6 +75,7 @@ function DesktopFooter() {
         </Box>
         <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" spacing={0.5} sx={{ color: '#8fa399', fontSize: { xs: 12, sm: 13 }, textAlign: { xs: 'center', sm: 'left' }, mt: { xs: 3, md: 6 }, pt: { xs: 2, md: 3 }, borderTop: '1px solid rgba(255,255,255,.12)' }}>
           <Typography sx={{ fontSize: 'inherit' }}>{COPYRIGHT_NOTICE}</Typography>
+          <Typography sx={{ fontSize: 'inherit' }}>{PRIVACY_NOTICE}</Typography>
           <Typography sx={{ fontSize: 'inherit' }}>Demo catalogue. Prices, locations and descriptions are illustrative; replace them before launch.</Typography>
         </Stack>
       </Container>

@@ -16,8 +16,9 @@ import PhoneOutlined from '@mui/icons-material/PhoneOutlined';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import ArrowForwardRounded from '@mui/icons-material/ArrowForwardRounded';
 import Logo from './Logo';
+import useStartListing from '../lib/useStartListing';
 import { MAIN_TYPES } from '../config/propertyTypes';
-import { CONTACT, SOCIALS, GOLD, MUTED, COPYRIGHT_NOTICE } from './footerData';
+import { CONTACT, SOCIALS, GOLD, MUTED, COPYRIGHT_NOTICE, PRIVACY_NOTICE } from './footerData';
 
 const LINE = 'rgba(196,154,101,.28)';
 const ICONS = { Home: HomeOutlined, Properties: ApartmentOutlined, 'Plots / Lands': PlaceOutlined, Rentals: VpnKeyOutlined, Contact: MailOutline };
@@ -25,6 +26,7 @@ const MENU = [['Home', '/'], ...MAIN_TYPES.map((t) => [t, `/?type=${encodeURICom
 
 // Compact footer for phones only (the full footer is in Footer.jsx and shows from 600 px up).
 export default function MobileFooter() {
+  const startListing = useStartListing();
   const socials = SOCIALS.filter((x) => x.url);
   return (
     <Box component="footer" sx={{ display: { xs: 'block', sm: 'none' }, position: 'relative', overflow: 'hidden', color: 'white', mt: 5, pt: 3.5, pb: 'max(20px, env(safe-area-inset-bottom))', px: 2.5, background: 'linear-gradient(180deg,#12302a 0%,#0d2620 100%)' }}>
@@ -60,7 +62,9 @@ export default function MobileFooter() {
           })}
         </Box>
 
-        <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mt: 3, p: 1.5, borderRadius: '14px', border: `1px solid ${LINE}`, bgcolor: 'rgba(255,255,255,.04)' }}>
+        <Button fullWidth onClick={startListing} sx={{ mt: 3, minHeight: 46, border: `1px solid ${GOLD}`, color: GOLD, fontWeight: 700, '&:hover': { bgcolor: GOLD, color: '#12302a' } }}>List your property</Button>
+
+        <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mt: 2, p: 1.5, borderRadius: '14px', border: `1px solid ${LINE}`, bgcolor: 'rgba(255,255,255,.04)' }}>
           <Box sx={{ width: 46, height: 46, flex: 'none', display: 'grid', placeItems: 'center', borderRadius: '10px', bgcolor: 'rgba(255,255,255,.07)', color: GOLD }}><HomeOutlined /></Box>
           <Box sx={{ flex: 1, minWidth: 0, pl: 1.25, borderLeft: `1px solid ${LINE}` }}>
             <Typography sx={{ fontWeight: 600, fontSize: 16, lineHeight: 1.25 }}>Get in Touch</Typography>
@@ -84,6 +88,7 @@ export default function MobileFooter() {
 
         <Box sx={{ mt: 3, pt: 2.25, borderTop: `1px solid ${LINE}`, textAlign: 'center', color: '#8fa399' }}>
           <Typography sx={{ fontSize: 13.5, color: 'rgba(255,255,255,.9)' }}>{COPYRIGHT_NOTICE}</Typography>
+          <Typography sx={{ fontSize: 12, mt: 0.75, lineHeight: 1.45 }}>{PRIVACY_NOTICE}</Typography>
           <Typography sx={{ fontSize: 12, mt: 0.75, lineHeight: 1.45 }}>Demo catalogue. Prices, locations and descriptions are illustrative; replace them before launch.</Typography>
         </Box>
       </Box>

@@ -45,7 +45,7 @@ export default function GoogleButton({ onCredential, text = 'continue_with', lab
     loadGoogle().then((google) => {
       if (dead || !box.current) return;
       google.accounts.id.initialize({ client_id: CLIENT_ID, callback: (r) => r.credential && cb.current(r.credential) });
-      box.current.innerHTML = '';
+      box.current.replaceChildren(); // clear any earlier button (no HTML is ever written)
       google.accounts.id.renderButton(box.current, { type: 'standard', theme: 'outline', size: 'large', shape: 'rectangular', text, logo_alignment: 'center', width: Math.min(400, box.current.clientWidth || 340) });
       setReady(true);
     }).catch(() => setProblem('Could not load Google sign-in. Check your connection or ad blocker, or sign in with email.'));

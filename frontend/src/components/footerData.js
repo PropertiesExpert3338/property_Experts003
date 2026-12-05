@@ -26,5 +26,7 @@ export const SOCIALS = [
 ];
 // Footer copyright line shown by both the desktop and the mobile footer.
 export const COPYRIGHT_NOTICE = '© 2026 PropertyBricks. All Rights Reserved. PropertyBricks and its logo are proprietary brand assets.';
+// Shown in both footers. Keep it in step with the note on the List your property page.
+export const PRIVACY_NOTICE = 'Property owners’ contact details (name, phone, residential address) are private: only the propertiesExperts team can see them, and they are never shown on a listing.';
 export const GOLD = '#c49a65';
 export const MUTED = '#b6c3bb';

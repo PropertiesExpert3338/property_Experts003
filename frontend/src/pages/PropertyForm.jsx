@@ -4,13 +4,20 @@
  * redistribution, sublicensing or commercial use without written permission is
  * prohibited. See the LICENSE file in the project root.
  */
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { Alert, Autocomplete, Box, Button, CircularProgress, Container, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
+import CameraAltRounded from '@mui/icons-material/CameraAltRounded';
+import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
 import { api, errMsg } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
 import { useFacets } from '../context/CatalogContext';
 import NotFoundBlock from '../components/NotFoundBlock';
+import CameraCapture from '../components/CameraCapture';
+import { prepareListingImage, uploadWithConcurrency } from '../lib/listingImageUpload';
 import { MAIN_TYPES, PROPERTY_TYPES } from '../config/propertyTypes';
+
+const TourEditor = lazy(() => import('../components/tour/TourEditor')); // only downloads when an existing property is opened for editing
 
 const EMPTY = { title: '', property_main_type: '', property_subtype: '', property_type: '', city: '', state: 'Maharashtra', price_label: '', bedrooms: '', bathrooms: '', area_sqft: '', status: 'Ready to move', tag: '', description: '', featured: false, images: '' };
 const STATUSES = ['Ready to move', 'Under construction'];
@@ -18,19 +25,26 @@ const whole = (s) => s === '' || /^\d{1,8}$/.test(s);
 
 export default function PropertyForm() {
   const { id } = useParams();
+  const { hash } = useLocation();
   const editing = !!id;
   const nav = useNavigate();
+  const { can } = useAuth();
   const { cities, invalidate } = useFacets();
   const [v, setV] = useState(EMPTY);
   const [state, setState] = useState(editing ? 'loading' : 'ready'); // loading | ready | missing
   const [err, setErr] = useState({});
   const [fail, setFail] = useState('');
   const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(null);
   const [uploadFiles, setUploadFiles] = useState([]);
   const [storedImages, setStoredImages] = useState([]);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [createdId, setCreatedId] = useState(null);
   const savedId = editing ? id : createdId;
-  useEffect(() => { document.title = `${editing ? 'Edit' : 'Add'} property · propertybricks`; }, [editing]);
+  useEffect(() => { document.title = `${editing ? 'Edit' : 'Add'} property · propertiesExperts`; }, [editing]);
+  useEffect(() => {
+    if (hash === '#property-tour' && state === 'ready') document.getElementById('property-tour')?.scrollIntoView();
+  }, [hash, state]);
 
   useEffect(() => {
     if (!editing) return;
@@ -46,16 +60,15 @@ export default function PropertyForm() {
 
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const num = (k) => (e) => { const x = e.target.value.replace(/\D/g, '').slice(0, 8); setV({ ...v, [k]: x }); };
-  const chooseImages = (e) => {
-    const chosen = Array.from(e.target.files || []);
-    e.target.value = '';
-    const valid = chosen.filter((file) => ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) && file.size > 0 && file.size <= 4 * 1024 * 1024);
-    if (valid.length !== chosen.length) setFail('Choose JPEG, PNG or WebP images no larger than 4 MB each.');
+  const addImages = (chosen) => {
+    const valid = chosen.filter((file) => ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) && file.size > 0 && file.size <= 20 * 1024 * 1024);
+    if (valid.length !== chosen.length) setFail('Choose JPEG, PNG or WebP images no larger than 20 MB each.');
     const linkCount = v.images.split('\n').filter((s) => s.trim()).length;
     const available = Math.max(12 - linkCount - storedImages.length - uploadFiles.length, 0);
     if (valid.length > available) setErr((p) => ({ ...p, images: 'A property can have up to 12 images in total.' }));
     setUploadFiles((current) => [...current, ...valid.slice(0, available)]);
   };
+  const chooseImages = (e) => { const chosen = Array.from(e.target.files || []); e.target.value = ''; addImages(chosen); };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -77,14 +90,18 @@ export default function PropertyForm() {
       const { data } = savedId ? await api.put(`/properties/${savedId}`, body) : await api.post('/properties', body);
       const propertyId = data.id;
       if (!savedId) setCreatedId(propertyId);
-      for (const file of uploadFiles) {
-        const { data: uploaded } = await api.post(`/properties/${propertyId}/images`, file, { headers: { 'Content-Type': file.type } });
+      if (uploadFiles.length) setUploadProgress({ done: 0, total: uploadFiles.length });
+      await uploadWithConcurrency(uploadFiles, async (file) => {
+        const prepared = await prepareListingImage(file);
+        const { data: uploaded } = await api.post(`/properties/${propertyId}/images`, prepared, { headers: { 'Content-Type': prepared.type } });
         setStoredImages((current) => [...current, { ...uploaded.image, uploaded: true }]);
         setUploadFiles((current) => current.filter((item) => item !== file));
-      }
+        setUploadProgress((current) => current && { ...current, done: current.done + 1 });
+      });
+      setUploadProgress(null);
       invalidate();
-      nav(`/property/${data.id}`);
-    } catch (x) { setFail(errMsg(x)); setBusy(false); }
+      nav(savedId ? `/property/${data.id}` : can('properties', 'edit') ? `/admin/properties/${data.id}/edit#property-tour` : `/property/${data.id}`);
+    } catch (x) { setUploadProgress(null); setFail(errMsg(x)); setBusy(false); }
   };
 
   if (state === 'loading') return <Box sx={{ py: 12, textAlign: 'center' }}><CircularProgress aria-label="Loading property" /></Box>;
@@ -117,11 +134,16 @@ export default function PropertyForm() {
           <TextField label="Image links (one per line)" value={v.images} onChange={set('images')} multiline minRows={3} error={!!err.images} helperText={err.images || 'The first image is the cover. Saving replaces the image links on this listing.'} placeholder="https://…" />
           <Box>
             <Typography variant="subtitle2" sx={{ mb: 1 }}>Upload images from your device</Typography>
-            <Button component="label" variant="outlined" disabled={busy || storedImages.length + uploadFiles.length + v.images.split('\n').filter((s) => s.trim()).length >= 12}>
-              Choose images
-              <input hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={chooseImages} />
-            </Button>
-            <Typography variant="caption" display="block" sx={{ mt: 0.75 }}>Select multiple JPEG, PNG or WebP files (up to 4 MB each, 12 images total).</Typography>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+              <Button component="label" variant="outlined" startIcon={<UploadFileOutlined />} disabled={busy || storedImages.length + uploadFiles.length + v.images.split('\n').filter((s) => s.trim()).length >= 12}>
+                Choose file
+                <input hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={chooseImages} />
+              </Button>
+              <Button variant="outlined" startIcon={<CameraAltRounded />} disabled={busy || storedImages.length + uploadFiles.length + v.images.split('\n').filter((s) => s.trim()).length >= 12} onClick={() => setCameraOpen(true)}>
+                Take photo
+              </Button>
+            </Stack>
+            <Typography variant="caption" display="block" sx={{ mt: 0.75 }}>Select multiple JPEG, PNG or WebP files (up to 20 MB each; optimized on your device before upload, 12 total).</Typography>
             {storedImages.length > 0 && <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.5 }}>
               {storedImages.map((image) => <Box key={image.id || image.url} component="img" src={image.url} alt={image.alt || 'Property photo'} sx={{ width: 76, height: 60, objectFit: 'cover', borderRadius: 1 }} />)}
             </Box>}
@@ -133,10 +155,22 @@ export default function PropertyForm() {
           {fail && <Alert severity="error">{fail}</Alert>}
           <Stack direction="row" spacing={1.5} justifyContent="flex-end">
             <Button component={Link} to="/admin/properties" disabled={busy}>Cancel</Button>
-            <Button type="submit" variant="contained" disabled={busy}>{busy ? 'Saving…' : savedId ? 'Save changes' : 'Add property'}</Button>
+            <Button type="submit" variant="contained" disabled={busy}>{busy ? uploadProgress ? `Preparing/uploading photos (${uploadProgress.done}/${uploadProgress.total})…` : 'Saving…' : savedId ? 'Save changes' : 'Add property'}</Button>
           </Stack>
         </Stack>
       </Box>
+      <Box id="property-tour" sx={{ mt: 3, bgcolor: 'white', border: '1px solid', borderColor: 'divider', borderRadius: '10px', p: { xs: 2.5, sm: 4 } }}>
+        <Typography variant="h6" component="h2" sx={{ fontWeight: 700, mb: 0.5 }}>360° tour</Typography>
+        {savedId ? (
+          <>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>Rooms and arrows save as you go, separately from the form above.</Typography>
+            <Suspense fallback={<Box sx={{ py: 4, textAlign: 'center' }}><CircularProgress size={28} aria-label="Loading the tour editor" /></Box>}>
+              <TourEditor key={savedId} propertyId={savedId} />
+            </Suspense>
+          </>
+        ) : <Typography variant="body2" color="text.secondary">Save the property first, then open it with Edit to add a 360° tour.</Typography>}
+      </Box>
+      <CameraCapture open={cameraOpen} onClose={() => setCameraOpen(false)} onCapture={(file) => addImages([file])} />
     </Container>
   );
 }

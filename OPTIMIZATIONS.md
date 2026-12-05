@@ -10,6 +10,7 @@ Items marked **Already there** were in your project before and are kept; everyth
 | 1 | `cd backend && npm install` | Installs the new `compression` package |
 | 2 | `cd backend && npm run migrate` | Creates the new listing indexes (`010_performance_indexes.sql`, safe to run again) |
 | 3 | `cd frontend && npm install && npm run build` | Builds the optimized frontend (`dist/`) |
+| 3b | `cd backend && npm run migrate` (again, on a Neon branch first) | Also creates `014_client_listings.sql`, `015_panoramas.sql` (client listings, tours) and `016_price_lakh.sql` (faster price search); see the README rollout steps |
 | 4 | Redeploy backend (Render) and frontend (Vercel) | `vercel.json` now also sets the cache headers |
 
 ---
@@ -94,6 +95,37 @@ Measured on this project (production build, headless Chrome against a mock API):
 | Property page chunk | 26.1 kB | 12.4 kB (+ calculator 14.9 kB only when needed) |
 | Customers page chunk | 49.4 kB | 4.7 kB (+ profile 29.8 kB only when a customer is opened) |
 
+## Client listings and 360° tours: guardrails (Tasks 9 to 13)
+
+The new features must not slow down anyone who does not use them. Each guarantee below is a property of the code (checked by reading it); the measurements at the end are what you run to prove it.
+
+| # | Guarantee | Where | How it is kept |
+|---|---|---|---|
+| 1 | Pannellum and the tour code never load with the main bundle | `TourSection.jsx`, `TourViewer.jsx`, `TourEditor.jsx` | `TourViewer` is `React.lazy`; Pannellum and its CSS are imported dynamically inside it; `vite.config.js` has no manual chunk for it. `npm run bundle-report` fails if Pannellum shows up in the files `index.html` loads |
+| 2 | Pages are lazy | `App.jsx`, `ListProperty.jsx`, `PropertyForm.jsx` | `ListProperty`, `MyListings`, `SignInDialog` are `lazy()` routes; `TourEditor` is `lazy()` in both forms; `TourViewer` is `lazy()` in the editor and on the property page |
+| 3 | A listing without a tour costs nothing extra | `routes/properties.js` | The listing answer carries one boolean, `has_tour` (an `EXISTS` on the indexed `panorama_scenes(property_id, sort_order)`). With `false` the page renders no tour block and makes no tour request |
+| 4 | A listing with a tour downloads nothing until the visitor presses "View 360° tour" | `TourSection.jsx` | The button only; the tour JSON (`GET /properties/:id/tour`), the viewer code, Pannellum and the pictures all start on click |
+| 5 | The tour answer is cached and cleared on every edit | `routes/properties.js`, `routes/panoramas.js` | `publicCache` key `tour:<id>`; every panorama write calls `publicCache.clear()`; "no tour" is never cached |
+| 6 | Panorama files are cached for a year | `lib/r2Presign.js` | Keys are random per upload and never reused, and the upload link signs `Cache-Control: public, max-age=31536000, immutable`, so R2 and the browser keep them |
+| 7 | No panorama work on the API server | `routes/panoramas.js` | The browser uploads straight to R2 with a 5-minute link; the server only signs, then reads the first 256 KB of the object to check it. Resizing happens in the visitor's own browser (`lib/panoramaPrep.js`, Web Worker) |
+| 8 | Public list queries keep their shape | `routes/properties.js` | Only `AND p.listing_status = 'published'` was added. Almost every row is published, so it is a cheap row filter, not an index lookup; migration 014 adds the partial index `idx_properties_not_published` (only the few hidden rows) for the admin "Pending" view. `npm run explain` shows the real plan |
+
+### Before / after
+
+Run these on the finished build and fill the *After* column. *Before* was measured on the `dist/` shipped in `property_Experts003_tasks1-11.zip`, which was built before any panorama code existed (no Pannellum anywhere in it).
+
+| Measurement | How | Before | After |
+|---|---|---|---|
+| First-load JS + CSS, raw | `cd frontend && npm run build && npm run bundle-report` | 459,021 bytes (index 232,464 + vendor-react 165,261 + vendor-http 60,079 + css 1,217) | **459,389 bytes** (+368, inside the "few hundred bytes" limit) |
+| First-load JS + CSS, gzip | same command | 151,947 bytes | **152,069 bytes** (+122) |
+| Pannellum in the first-load files | same command (exit code) | none | **none** (`bundle-report` prints OK) |
+| Chunks that contain Pannellum | same command, second list | none | **`pannellum` 53.9 kB raw / 17.0 kB gzip + `TourViewer` 3.6 kB + 9.3 kB CSS**, all lazy |
+| `GET /properties` count + page of ids | `cd backend && npm run explain` (run once before applying 014, once after) | not measured here | not measured here: needs a Neon branch with real data (a seeded database of 8 listings is too small to show a difference) |
+| `GET /properties/:id`, with and without `has_tour` | `npm run explain` (both variants are printed) | not measured here | not measured here |
+| Lighthouse (mobile) Home and a property page without a tour | Chrome DevTools, Lighthouse, Mobile, on the preview deploy | not measured here (needs a deployed preview) | not measured here |
+
+Pass when: the first-load size is unchanged to within a few hundred bytes, Pannellum is only in a lazy chunk, the `EXPLAIN` times are within noise, and the Lighthouse performance score does not drop.
+
 ## Deliberately not done, and ideas for later
 
 | Topic | Why not now | Suggestion |
@@ -104,3 +136,15 @@ Measured on this project (production build, headless Chrome against a mock API):
 | Server cache on several servers | The cache lives in one process (fine for one Render instance) | Use Redis with the same `wrap` / `clear` interface if you scale out |
 | Use Neon's pooled connection string | Reduces connection time on a cold start | Use the `-pooler` host for `DATABASE_URL` |
 | Existing warning (not changed) | `routes/crm.js` passes `validate: { keyGeneratorIpFallback: false }`, which express-rate-limit 7.5 does not know; it only logs a message at start-up | Remove that option, or upgrade express-rate-limit to v8 |
+
+### Review changes (after Tasks 1 to 15)
+
+Found while running every test suite against a real PostgreSQL 16 database and the built site in a real browser.
+
+| # | Change | Where | Why |
+|---|---|---|---|
+| R1 | **Price filter and price sort read a stored number** | `migrations/016_price_lakh.sql`, `routes/properties.js` | The price text (\"₹2.85 Cr\") was turned into a number with two regular expressions for every row on every budget filter or price sort. It is now a generated, indexed column `price_lakh` (285 for \"₹2.85 Cr\"), the same values as before. Run `npm run migrate` once. It changes nothing for visitors but keeps these searches fast as the catalogue grows |
+| R2 | **Pexels photos are resized like Unsplash photos** | `frontend/src/lib/img.js`, `index.html` | Phones downloaded the full 1400 px Pexels photo; now they get the 240 to 1200 px size they need. A `preconnect` to `images.pexels.com` was added |
+| R3 | **A mistake on the \"List your property\" form no longer starts the 30 second wait** | `routes/listings.js` | `skipFailedRequests: true`: only a saved listing counts towards the limit, so a typo (400) does not lock the person out |
+| R4 | `API_RATE_LIMIT` setting (default 300 per minute, unchanged) | `server.js`, `.env.example` | Lets the security tests run without being throttled by the general limit |
+| R5 | Brand name in page titles, footer, emails and quotation PDFs | several files | They still said \"propertybricks\" while the header shows propertiesExperts. Legal and copyright lines were left as they are |

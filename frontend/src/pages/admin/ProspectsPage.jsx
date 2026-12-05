@@ -70,7 +70,7 @@ export default function ProspectsPage() {
   const [res, setRes] = useState(null); const [error, setError] = useState(''); const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState(null); const [confirm, setConfirm] = useState(null); const [busy, setBusy] = useState(false);
   const seq = useRef(0);
-  useEffect(() => { document.title = 'Prospects · propertybricks CRM'; }, []);
+  useEffect(() => { document.title = 'Prospects · propertiesExperts CRM'; }, []);
   useEffect(() => { const t = setTimeout(() => { setDq(q.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [q]);
 
   const load = useCallback(async () => {

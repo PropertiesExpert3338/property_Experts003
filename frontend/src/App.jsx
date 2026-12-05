@@ -11,6 +11,7 @@ import { Box, CircularProgress } from '@mui/material';
 import Header from './components/Header';
 import Footer from './components/Footer';
 import RequireAdmin from './components/RequireAdmin';
+import RequireAuth from './components/RequireAuth';
 import NotFoundBlock from './components/NotFoundBlock';
 import { loadContactPage, loadPropertyPage, whenIdle } from './lib/prefetch';
 const Home = lazy(() => import('./pages/Home'));
@@ -26,6 +27,9 @@ const ProspectsPage = lazy(() => import('./pages/admin/ProspectsPage'));
 const CustomersPage = lazy(() => import('./pages/admin/CustomersPage'));
 const TeamPage = lazy(() => import('./pages/admin/TeamPage'));
 const PropertyForm = lazy(() => import('./pages/PropertyForm'));
+const ListProperty = lazy(() => import('./pages/ListProperty'));
+const MyListings = lazy(() => import('./pages/MyListings'));
+const SignInDialog = lazy(() => import('./components/SignInDialog')); // Google's sign-in script only loads when this pop-up opens
 
 function ScrollManager() {
   const { pathname, hash } = useLocation();
@@ -46,6 +50,7 @@ function AdminIndex() {
 }
 
 export default function App() {
+  const { prompt } = useAuth();
   useEffect(() => { whenIdle(() => { loadPropertyPage().catch(() => {}); loadContactPage().catch(() => {}); }); }, []); // once the home page is ready, fetch the next likely pages quietly
   return (
     <Box sx={{ minHeight: ['100vh', '100dvh'], display: 'flex', flexDirection: 'column' }}>
@@ -58,6 +63,11 @@ export default function App() {
           <Route path="/contact" element={<Contact />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route element={<RequireAuth />}>
+            <Route path="/list-property" element={<ListProperty />} />
+            <Route path="/my-listings" element={<MyListings />} />
+            <Route path="/my-listings/:id/edit" element={<ListProperty />} />
+          </Route>
           <Route element={<RequireAdmin crm />}>
             <Route element={<AdminLayout />}>
               <Route path="/admin" element={<AdminIndex />} />
@@ -75,6 +85,7 @@ export default function App() {
         </Suspense>
       </Box>
       <Footer />
+      {prompt.open && <Suspense fallback={null}><SignInDialog /></Suspense>}
     </Box>
   );
 }

@@ -54,7 +54,7 @@ router.post('/', burst, limiter, optionalAuth, async (req, res, next) => {
       if (propertyId !== null) {
         prop = (await client.query(`SELECT id,title,city,state,price_label,
           (SELECT file_url FROM media_files WHERE property_id=properties.id AND file_type='image' ORDER BY sort_order, id LIMIT 1) AS image_url
-          FROM properties WHERE id=$1`, [propertyId])).rows[0];
+          FROM properties WHERE id=$1 AND listing_status='published'`, [propertyId])).rows[0];
         if (!prop) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'That property no longer exists.' }); }
       }
       const pr = await upsertProspect(client, { name, phone, email, message, source, property: prop });

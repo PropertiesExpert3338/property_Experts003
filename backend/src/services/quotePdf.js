@@ -12,7 +12,7 @@ const rs = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN', { minimumFractio
 const day = (d) => new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
 /** Renders a quotation to a PDF Buffer. `q` is a quotations row, `c` the customer, `by` the staff member (optional). */
-function quotePdf({ q, c, by, company = 'propertybricks' }) {
+function quotePdf({ q, c, by, company = 'propertiesExperts' }) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'A4', margin: 50, info: { Title: `Quotation Q-${c.id}-${q.version}`, Author: company } });
     const chunks = [];

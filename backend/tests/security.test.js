@@ -11,6 +11,9 @@
 //   2. Start the API with a high sign-in limit so the test is not throttled:  AUTH_RATE_LIMIT=1000 npm start
 //   3. Run:  API=http://localhost:5000/api ADMIN_EMAIL=... ADMIN_PASSWORD=... JWT_SECRET=<the server's JWT_SECRET> npm run test:security
 //
+// Part 3 (client listings, 360° tours, abuse limits) also needs the server started with LISTING_SUBMIT_GAP_SECONDS=1 (so the
+// test does not wait 30 s between listings). Set DATABASE_URL (same throwaway database) to also run the checks that need
+// rooms/hotspots to exist (they are created directly in the database, because uploading a picture needs a real R2 bucket).
 // Refuses to run against anything but localhost unless ALLOW_REMOTE=1.
 const jwt = require('jsonwebtoken');
 const B = process.env.API || 'http://localhost:5000/api';
@@ -21,8 +24,9 @@ let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond ? '' : '  -> ' + extra}`); };
 const call = async (method, path, { token, body, headers = {} } = {}) => {
   const r = await fetch(B + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
-  let j = null; try { j = await r.json(); } catch {}
-  return { s: r.status, j, h: r.headers };
+  let raw = ''; try { raw = await r.text(); } catch {}
+  let j = null; try { j = JSON.parse(raw); } catch {}
+  return { s: r.status, j, h: r.headers, raw };
 };
 const login = async (email, password) => (await call('POST', '/auth/login', { body: { email, password } })).j?.token;
 const stamp = Date.now();
@@ -132,6 +136,7 @@ async function fixesAndIsolation() {
   const base = { title: 'Case Test', property_main_type: 'Properties', property_subtype: 'Apartment', state: 'Maharashtra', price_label: '₹90 Lac' };
   const made = await call('POST', '/properties', { token: admin, body: { ...base, city: '  nASHik   ' } });
   ok('new property with city "  nASHik   " is saved as "Nashik"', made.s === 201 && made.j.city === 'Nashik', JSON.stringify(made.j).slice(0, 150));
+  await call('POST', '/properties', { token: admin, body: { ...base, title: 'Spelling Seed', city: 'Navi Mumbai' } }); // the spelling to be reused (a fresh database has no such city)
   const made2 = await call('POST', '/properties', { token: admin, body: { ...base, title: 'Two Words', city: 'navi   mumbai' } });
   ok('internal extra spaces collapsed and existing spelling reused ("Navi Mumbai")', made2.j.city === 'Navi Mumbai', made2.j.city);
   const facets = (await call('GET', '/properties/facets')).j.cities;
@@ -182,9 +187,197 @@ async function fixesAndIsolation() {
   ok('11th wrong password for one account -> 429 (per-account lock)', last.s === 429 && /this account/i.test(last.j?.error || ''), last.s + JSON.stringify(last.j));
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------
+// Part 3 (Task 14): client listings, 360° tours and abuse limits
+// ---------------------------------------------------------------------------------------------------------------------------
+const fs = require('fs'); const nodePath = require('path');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const PRIVATE = ['Zed Private Owner', '+919812345670', '9812345670', 'Flat 9 Hidden Heights'];
+const leaksOf = (raw) => PRIVATE.filter((x) => raw.includes(x)).concat(/owner_(name|phone|address)|listing_owners|object_key|size_bytes/.test(raw) ? ['internal field'] : []);
+const XSS = '<script>alert(1)</script>';
+const newListing = (extra = {}) => ({
+  title: `Abuse test ${Math.random().toString(36).slice(2, 7)}`, property_main_type: 'Properties', property_subtype: 'Luxury Villa', city: 'Nashik', price_label: '₹1.2 Cr',
+  bedrooms: 3, bathrooms: 2, area_sqft: 1800, description: 'Nice home', property_address: 'Plot 5, Gangapur Road, Nashik',
+  owner_name: 'Zed Private Owner', owner_phone: '98123 45670', owner_address: 'Flat 9 Hidden Heights, Pune', ...extra,
+});
+const uuid = () => require('crypto').randomUUID();
+
+async function clientListingsAndTours() {
+  const admin = await login(ADMIN_EMAIL, ADMIN_PASSWORD);
+  const reg = async (name) => { const r = await call('POST', '/auth/register', { body: { name, email: `${name.toLowerCase()}${stamp}@test.com`, password: 'password123' } }); return { token: r.j?.token, id: r.j?.user?.id }; };
+  const A = await reg('Zara'), Bb = await reg('Ben'), Cc = await reg('Cleo');
+  ok('three test customers registered', !!A.token && !!Bb.token && !!Cc.token);
+  const mkStaff = async (name, permissions) => { const email = `${name}${stamp}@test.com`; await call('POST', '/users', { token: admin, body: { name, email, password: 'staffpass123', permissions, see_all: true } }); return login(email, 'staffpass123'); };
+  const full = {}; for (const m of ['dashboard', 'properties', 'prospects', 'customers', 'enquiries', 'conversations', 'visits', 'quotations']) full[m] = ['view', 'create', 'edit', 'delete'];
+  const staffAll = await mkStaff('zstaffall', full), staffView = await mkStaff('zstaffview', { properties: ['view'], prospects: ['view'] });
+  ok('staff accounts exist', !!staffAll && !!staffView);
+
+  // ---- create: forbidden fields in the body are ignored
+  const forged = await call('POST', '/listings', { token: A.token, body: newListing({ role: 'admin', listing_source: 'admin', listing_status: 'unpublished', featured: true, tag: 'Premium', created_by: 1, id: 1, images: ['https://evil.example/x.jpg'], access: { admin: true } }) });
+  ok('user can list a property', forged.s === 201, `${forged.s} ${forged.raw || ''}`);
+  const id = forged.j?.id;
+  ok('body field featured is ignored', forged.j?.featured === false, JSON.stringify(forged.j?.featured));
+  ok('body field tag is ignored', forged.j?.tag == null, JSON.stringify(forged.j?.tag));
+  ok('body field listing_status is ignored (server decides: published or pending, never the forged "unpublished")', ['published', 'pending'].includes(forged.j?.listing_status), forged.j?.listing_status);
+  ok('body field id is ignored (a new row was made)', String(id) !== '1');
+  ok('body field images is ignored', (forged.j?.images || []).length === 0);
+  const mine = await call('GET', '/listings/mine', { token: A.token });
+  ok('body field created_by is ignored (the listing belongs to the signed-in user, not user 1)', mine.j?.data?.some((x) => String(x.id) === String(id)));
+  const adm = await call('GET', '/properties/admin?source=client&limit=100', { token: admin });
+  const row = adm.j?.data?.find((x) => String(x.id) === String(id));
+  ok('body field listing_source is ignored (admin sees it as a client listing)', row?.client === true, JSON.stringify(row?.client));
+  ok('body field featured is ignored (admin view)', row?.featured === false);
+  ok('body field role did not change the account (still no admin or CRM access)', (await call('GET', '/auth/me', { token: A.token })).j?.user?.access?.admin === false && (await call('GET', '/users', { token: A.token })).s === 403);
+
+  // ---- rate limit on creating listings
+  const quick = await call('POST', '/listings', { token: A.token, body: newListing() });
+  ok('a second listing right after the first is rate limited (429)', quick.s === 429, quick.s);
+
+  // ---- validation of owner/property text fields (each case waits out the 1 s gap; the limiter counts every attempt)
+  const cases = [
+    ['phone: 5 digits', { owner_phone: '12345' }], ['phone: starts with 3', { owner_phone: '3812345670' }], ['phone: letters', { owner_phone: 'abcdefghij' }],
+    ['phone: an object', { owner_phone: { $gt: '' } }], ['phone: an array', { owner_phone: ['9812345670'] }],
+    ['name: 1 character', { owner_name: 'A' }], ['name: 81 characters', { owner_name: 'N'.repeat(81) }], ['name: an object', { owner_name: { a: 1 } }],
+    ['owner address: 4 characters', { owner_address: 'abcd' }], ['owner address: 301 characters', { owner_address: 'a'.repeat(301) }],
+    ['property address: 4 characters', { property_address: 'abcd' }], ['property address: 301 characters', { property_address: 'a'.repeat(301) }],
+    ['title: missing', { title: '' }], ['property type: not in the list', { property_subtype: 'Spaceship' }],
+  ];
+  for (const [name, extra] of cases) { await sleep(1150); const r = await call('POST', '/listings', { token: Cc.token, body: newListing(extra) }); ok(`rejected: ${name}`, r.s === 400, `${r.s} ${r.raw || JSON.stringify(r.j)}`); }
+  await sleep(1150);
+  const edge = await call('POST', '/listings', { token: Cc.token, body: newListing({ owner_name: 'Ab', owner_address: 'a'.repeat(300), property_address: 'abcde' }) });
+  ok('accepted at the limits: 2-char name, 300-char address, 5-char property address', edge.s === 201, `${edge.s} ${edge.raw || JSON.stringify(edge.j)}`);
+
+  // ---- text with script tags is stored as plain text and served as JSON (React escapes it; there is no raw-HTML rendering anywhere)
+  await sleep(1150);
+  const xss = await call('POST', '/listings', { token: Cc.token, body: newListing({ title: `T ${XSS}`, description: XSS, property_address: `Addr ${XSS}`, owner_name: `Zed ${XSS}`, owner_address: `Own ${XSS} street` }) });
+  ok('text containing <script> is accepted as plain text', xss.s === 201, `${xss.s} ${xss.raw || ''}`);
+  if (xss.s === 201) {
+    const pubRes = await fetch(B + `/properties/${xss.j.id}`);
+    const pubTxt = await pubRes.text();
+    ok('public page data comes back as JSON, never as HTML', /application\/json/.test(pubRes.headers.get('content-type') || '') && pubRes.headers.get('x-content-type-options') === 'nosniff', pubRes.headers.get('content-type'));
+    ok('the script text is returned as an ordinary JSON string for the UI to escape', JSON.parse(pubTxt).description === XSS);
+  }
+  const SRC = nodePath.join(__dirname, '..', '..', 'frontend', 'src');
+  if (fs.existsSync(SRC)) {
+    const bad = []; const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const full = nodePath.join(d, f.name); if (f.isDirectory()) walk(full); else if (/\.(jsx?|tsx?)$/.test(f.name) && /dangerouslySetInnerHTML|\.innerHTML\s*=|document\.write\(|insertAdjacentHTML/.test(fs.readFileSync(full, 'utf8'))) bad.push(nodePath.relative(SRC, full)); } };
+    walk(SRC);
+    ok('frontend never renders raw HTML (no dangerouslySetInnerHTML / innerHTML / document.write)', bad.length === 0, bad.join(', '));
+  } else console.log('SKIP  frontend source scan (frontend/ folder not next to backend/)');
+
+  // ---- user A versus user B: listing, plot, photos
+  const plot = { unit: 'ft', points: [{ x: 100, y: 100 }, { x: 300, y: 100 }, { x: 300, y: 250 }], lengths: [15, 10, 12] };
+  ok('A can save the plot of her own listing', (await call('PUT', `/listings/${id}/plot`, { token: A.token, body: plot })).s === 200);
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  const upload = (token) => fetch(B + `/listings/${id}/images`, { method: 'POST', headers: { 'Content-Type': 'image/png', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: png }).then((r) => r.status);
+  const strangers = [['user B', Bb.token], ['staff with view only', staffView], ['staff with every permission', staffAll]];
+  for (const [who, token] of strangers) {
+    for (const [m, path, body] of [['GET', `/listings/${id}`], ['PUT', `/listings/${id}`, newListing()], ['DELETE', `/listings/${id}`], ['PUT', `/listings/${id}/plot`, plot], ['DELETE', `/listings/${id}/plot`], ['DELETE', `/listings/${id}/images/1`]]) {
+      const r = await call(m, path, { token, body }); ok(`${who} ${m} ${path.replace(String(id), ':id')} -> 404`, r.s === 404, r.s);
+    }
+    const s = await upload(token); ok(`${who} POST /listings/:id/images -> 404 (503 only if this test server has no R2 set up)`, s === 404 || s === 503, s);
+  }
+  ok("B's own list is empty", (await call('GET', '/listings/mine', { token: Bb.token })).j?.data?.length === 0);
+  ok("A's plot is still there after the attacks", (await call('GET', `/properties/${id}/plot`)).j?.plot?.lengths?.length === 3);
+
+  // ---- the admin client-details endpoint
+  const D = `/crm/client-listings/${id}`;
+  ok('anonymous client details -> 401', (await call('GET', D)).s === 401);
+  for (const [who, token] of [['the owner (plain user)', A.token], ['another plain user', Bb.token], ['staff with view only', staffView], ['staff with every permission ticked', staffAll]]) ok(`${who} client details -> 403`, (await call('GET', D, { token })).s === 403);
+  const det = await call('GET', D, { token: admin });
+  ok('admin can read client details', det.s === 200 && det.j?.owner?.name === 'Zed Private Owner', det.s);
+
+  // ---- presign: wrong owner, type, size, prefix (all refused before anything is uploaded)
+  const P = (token, b) => call('POST', '/panoramas/presign', { token, body: b });
+  const good = { property_id: id, content_type: 'image/webp', size_bytes: 1000000 };
+  ok('presign: B for A\'s listing -> 404', (await P(Bb.token, good)).s === 404);
+  ok('presign: staff with view only -> 404', (await P(staffView, good)).s === 404);
+  ok('presign: anonymous -> 401', (await P(undefined, good)).s === 401);
+  ok('presign: property_id of a team listing / missing listing -> 404', (await P(A.token, { ...good, property_id: 999999999 })).s === 404 && (await P(A.token, { ...good, property_id: 'abc' })).s === 404);
+  for (const t of ['image/gif', 'image/png', 'image/svg+xml', 'text/html', 'application/octet-stream', '']) ok(`presign: type "${t}" -> 400`, (await P(A.token, { ...good, content_type: t })).s === 400);
+  ok('presign: 8 MB + 1 byte -> 400', (await P(A.token, { ...good, size_bytes: 8 * 1024 * 1024 + 1 })).s === 400);
+  ok('presign: 0, negative, decimal and text sizes -> 400', (await Promise.all([0, -5, 1.5, 'big', null].map((n) => P(A.token, { ...good, size_bytes: n })))).every((r) => r.s === 400));
+  ok('presign: preview over 300 KB -> 400', (await P(A.token, { ...good, thumb_content_type: 'image/webp', thumb_size_bytes: 300 * 1024 + 1 })).s === 400);
+  ok('presign: preview of the wrong type -> 400', (await P(A.token, { ...good, thumb_content_type: 'image/gif', thumb_size_bytes: 1000 })).s === 400);
+  const okPre = await P(A.token, good);
+  ok('presign: a valid request is not refused as invalid (200, or 503 when this test server has no R2 set up)', okPre.s === 200 || okPre.s === 503, okPre.s);
+  if (okPre.s === 200) ok('presign: the key is under THIS listing\'s folder and the link expires within 5 minutes', okPre.j?.upload?.full?.key?.startsWith(`panoramas/${id}/`) && okPre.j.upload.expires_in <= 300, JSON.stringify(okPre.j));
+  // commit: keys that are not this listing's are refused before R2 is even asked
+  const C = (token, b) => call('POST', '/panoramas/commit', { token, body: b });
+  ok('commit: B for A\'s listing -> 404', (await C(Bb.token, { property_id: id, name: 'Hall', key: `panoramas/${id}/${uuid()}.webp` })).s === 404);
+  for (const [why, key] of [['another listing\'s folder', `panoramas/999999/${uuid()}.webp`], ['path traversal', `panoramas/${id}/../1/${uuid()}.webp`], ['a profile photo path', `uploads/${uuid()}.webp`], ['not a uuid', `panoramas/${id}/evil.webp`], ['wrong extension', `panoramas/${id}/${uuid()}.html`], ['a preview file as the main picture', `panoramas/${id}/${uuid()}-thumb.webp`], ['an object, not text', { $ne: 1 }]]) {
+    ok(`commit: key from ${why} -> 400`, (await C(A.token, { property_id: id, name: 'Hall', key })).s === 400);
+  }
+  ok('commit: preview key from a different upload -> 400', (await C(A.token, { property_id: id, name: 'Hall', key: `panoramas/${id}/${uuid()}.webp`, thumb_key: `panoramas/${id}/${uuid()}-thumb.webp` })).s === 400);
+
+  // ---- rate limit on panorama uploads (per account; a throwaway account so nobody else is slowed down)
+  const burst = []; for (let i = 0; i < 65; i++) burst.push((await P(Cc.token, { property_id: 999999999, content_type: 'image/webp', size_bytes: 1 })).s);
+  ok('panorama upload requests are rate limited (429 after 60 in 10 minutes)', burst.includes(429), `statuses seen: ${[...new Set(burst)].join(',')}`);
+  ok('the limit is per account (user B is not affected by C\'s burst)', (await P(Bb.token, good)).s === 404);
+
+  // ---- rooms and hotspots (need DATABASE_URL: rows are inserted directly because uploading needs a real R2 bucket)
+  let pg = null; try { if (process.env.DATABASE_URL) pg = new (require('pg').Client)({ connectionString: process.env.DATABASE_URL }); } catch {}
+  if (!pg) console.log('SKIP  room/hotspot, public tour and cascade checks (set DATABASE_URL to the throwaway database to run them)');
+  else {
+    await pg.connect();
+    const mkScene = async (name, start, sort) => (await pg.query("INSERT INTO panorama_scenes(property_id,name,sort_order,is_start,object_key,thumb_key,width,height,size_bytes) VALUES($1,$2,$3,$4,$5,$6,4096,2048,900000) RETURNING id", [id, name, sort, start, `panoramas/${id}/${uuid()}.webp`, `panoramas/${id}/${uuid()}-thumb.webp`])).rows[0].id;
+    const s1 = await mkScene('Living room', true, 0), s2 = await mkScene('Kitchen', false, 1);
+    const hs = (await pg.query("INSERT INTO panorama_hotspots(scene_id,target_scene_id,label,yaw,pitch) VALUES($1,$2,'Kitchen',10,0) RETURNING id", [s1, s2])).rows[0].id;
+    await call('PUT', `/properties/${id}/plot`, { token: admin, body: plot }); // any write clears the public cache
+
+    // Staff who were given the "edit properties" permission may edit any tour by design (the admin property form uses it), so they are not strangers here.
+    for (const [who, token] of strangers.filter(([w]) => w !== 'staff with every permission')) {
+      const rs = await Promise.all([
+        call('GET', `/panoramas/property/${id}`, { token }), call('PATCH', `/panoramas/scenes/${s1}`, { token, body: { name: 'Hacked' } }), call('DELETE', `/panoramas/scenes/${s1}`, { token }),
+        call('POST', `/panoramas/scenes/${s1}/hotspots`, { token, body: { target_scene_id: s2, label: 'x', yaw: 1, pitch: 1 } }), call('PATCH', `/panoramas/hotspots/${hs}`, { token, body: { label: 'x' } }),
+        call('DELETE', `/panoramas/hotspots/${hs}`, { token }), call('PUT', `/panoramas/property/${id}/order`, { token, body: { ids: [s2, s1] } }),
+      ]);
+      ok(`${who}: read, rename, delete rooms, add/edit/delete arrows, reorder -> all 404`, rs.every((r) => r.s === 404), rs.map((r) => r.s).join(','));
+    }
+    const left = Number((await pg.query('SELECT COUNT(*) AS n FROM panorama_scenes WHERE property_id=$1', [id])).rows[0].n);
+    ok('after the attacks both rooms and the arrow are untouched', left === 2 && Number((await pg.query('SELECT COUNT(*) AS n FROM panorama_hotspots WHERE id=$1', [hs])).rows[0].n) === 1);
+    ok('an arrow cannot point at a room of another listing', (await call('POST', `/panoramas/scenes/${s1}/hotspots`, { token: A.token, body: { target_scene_id: 1, label: 'x', yaw: 1, pitch: 1 } })).s === 400);
+    const ren = await call('PATCH', `/panoramas/scenes/${s2}`, { token: A.token, body: { name: XSS } });
+    ok('the owner can rename her own room (script text kept as plain text)', ren.s === 200 && ren.j?.scene?.name === XSS, ren.s);
+
+    // public tour: same visibility as the listing, never any private field
+    const pubPaths = [`/properties/${id}`, `/properties/${id}/tour`, `/properties/${id}/plot`, '/properties?limit=100', '/properties/facets'];
+    for (const [who, token] of [['anonymous', undefined], ['user B', Bb.token], ['the owner', A.token], ['staff', staffAll], ['admin', admin]]) {
+      for (const pth of pubPaths) { const r = await call('GET', pth, { token }); ok(`${who} GET ${pth.replace(String(id), ':id').split('?')[0]} leaks no owner or storage fields`, r.s === 200 && leaksOf(r.raw).length === 0, `${r.s} ${leaksOf(r.raw).join(',')}`); }
+    }
+    const tour = await call('GET', `/properties/${id}/tour`);
+    ok('public tour lists both rooms with the arrow, in order', tour.j?.scenes?.length === 2 && tour.j.scenes[0].is_start === true && tour.j.scenes[0].hotspots?.[0]?.label === 'Kitchen', tour.raw.slice(0, 200));
+    ok('public tour shows only picture links, sizes and arrows (no keys, no byte counts)', !/object_key|thumb_key|size_bytes|property_id/.test(tour.raw));
+    ok('the script text in a room name stays a plain JSON string', tour.j?.scenes?.[1]?.name === XSS);
+    ok('the listing says has_tour: true; one without rooms says false', (await call('GET', `/properties/${id}`)).j?.has_tour === true && (await call('GET', `/properties/${edge.j?.id}`)).j?.has_tour === false);
+    ok('a listing without rooms has no tour -> 404', (await call('GET', `/properties/${edge.j?.id}/tour`)).s === 404);
+    ok('tour of a bad id -> 404', (await call('GET', '/properties/abc/tour')).s === 404);
+    await call('PATCH', `/properties/${id}/status`, { token: admin, body: { listing_status: 'unpublished' } });
+    ok('while unpublished, the tour is hidden from the public and from other users (404)', (await call('GET', `/properties/${id}/tour`)).s === 404 && (await call('GET', `/properties/${id}/tour`, { token: Bb.token })).s === 404);
+    ok('...but the owner still sees it', (await call('GET', `/properties/${id}/tour`, { token: A.token })).s === 200);
+    await call('PATCH', `/properties/${id}/status`, { token: admin, body: { listing_status: 'published' } });
+
+    // deleting the listing removes the owner row, the plot, the rooms and the arrows
+    const before = (await pg.query('SELECT (SELECT COUNT(*) FROM listing_owners WHERE property_id=$1) AS o, (SELECT COUNT(*) FROM property_plots WHERE property_id=$1) AS p, (SELECT COUNT(*) FROM panorama_scenes WHERE property_id=$1) AS s', [id])).rows[0];
+    ok('before deleting: owner row, plot and 2 rooms exist', Number(before.o) === 1 && Number(before.p) === 1 && Number(before.s) === 2, JSON.stringify(before));
+    ok('the owner deletes her listing', (await call('DELETE', `/listings/${id}`, { token: A.token })).s === 200);
+    const gone = (await pg.query('SELECT (SELECT COUNT(*) FROM listing_owners WHERE property_id=$1) AS o, (SELECT COUNT(*) FROM property_plots WHERE property_id=$1) AS p, (SELECT COUNT(*) FROM panorama_scenes WHERE property_id=$1) AS s, (SELECT COUNT(*) FROM panorama_hotspots WHERE id=$2) AS h', [id, hs])).rows[0];
+    ok('after deleting: owner row, plot, rooms and arrows are all gone', Number(gone.o) + Number(gone.p) + Number(gone.s) + Number(gone.h) === 0, JSON.stringify(gone));
+    ok('...and the listing and its tour are gone publicly', (await call('GET', `/properties/${id}`)).s === 404 && (await call('GET', `/properties/${id}/tour`)).s === 404);
+    await pg.end();
+  }
+  // R2 files: removing objects needs a real bucket, so this one is a source check (the offline test panoramas.unit.test.js covers deleting a room)
+  const lsrc = fs.readFileSync(nodePath.join(__dirname, '..', 'src', 'routes', 'listings.js'), 'utf8');
+  ok('source check: deleting a listing collects the photo AND panorama file keys and removes them from R2', /sceneKeys\(client, req\.params\.id\)/.test(lsrc) && /await deleteObjects\(keys\)/.test(lsrc));
+
+  // ---- cleanup of what is left
+  for (const [token, ids] of [[Cc.token, [edge.j?.id, xss.j?.id]]]) for (const x of ids) if (x) await call('DELETE', `/listings/${x}`, { token });
+  if (!pg) await call('DELETE', `/listings/${id}`, { token: A.token });
+}
+
 (async () => {
   await accessControl();
   await fixesAndIsolation();
+  await clientListingsAndTours();
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exit(fail ? 1 : 0);
 })();

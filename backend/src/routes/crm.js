@@ -57,6 +57,37 @@ const NEGO = `id, quotation_id, event, negotiation_status, final_quoted::float8 
 const propertyTitle = async (c, id) => (id ? (await c.query('SELECT title FROM properties WHERE id=$1', [id])).rows[0]?.title ?? null : null);
 const idOrNull = (v) => { if (v === '' || v == null) return null; if (!isId(v)) fail(400, 'Unknown property.'); return String(v); };
 
+/* ------------------------- client listings (admin only) ------------------------- */
+
+// Who listed this property, and which leads did it bring in? ADMINISTRATORS ONLY: requireAdmin is stricter than the module
+// permissions, so staff get 403 even with every box ticked. The owner's private details are returned from here and nowhere
+// else in the CRM, and each time they are opened a line is written to the audit log.
+router.get('/client-listings/:propertyId', requireAdmin, h(async (req, res) => {
+  needId(req.params.propertyId, 'Listing');
+  const id = req.params.propertyId;
+  const row = (await db.query(
+    `SELECT p.id, p.title, p.city, p.state, p.price_label, p.property_address, p.listing_status, p.created_at,
+            o.owner_name, o.owner_phone, o.owner_address, o.user_id, u.email AS account_email, (u.google_sub IS NOT NULL) AS google_account
+       FROM properties p JOIN listing_owners o ON o.property_id = p.id LEFT JOIN users u ON u.id = o.user_id
+      WHERE p.id = $1 AND p.listing_source = 'client'`, [id])).rows[0];
+  if (!row) fail(404, 'Client listing not found');
+  // One row per person who enquired about THIS property (an enquiry is the lead's own record, so this stays right even when
+  // the prospect later asked about other properties). Converted = the prospect became a CRM customer.
+  const leads = (await db.query(
+    `SELECT pr.id AS prospect_id, pr.name, pr.phone, pr.email, pr.status, c.id AS customer_id, COUNT(e.id)::int AS enquiry_count, MAX(e.created_at) AS last_enquiry_at
+       FROM enquiries e JOIN prospects pr ON pr.id = e.prospect_id LEFT JOIN customers c ON c.prospect_id = pr.id
+      WHERE e.property_id = $1 GROUP BY pr.id, c.id ORDER BY MAX(e.created_at) DESC, pr.id DESC LIMIT 200`, [id])).rows;
+  const counts = (await db.query(
+    `SELECT COUNT(*)::int AS total, COUNT(*) FILTER (WHERE status = 'new')::int AS new, COUNT(*) FILTER (WHERE status = 'converted')::int AS converted
+       FROM (SELECT pr.id, pr.status FROM enquiries e JOIN prospects pr ON pr.id = e.prospect_id WHERE e.property_id = $1 GROUP BY pr.id) t`, [id])).rows[0];
+  await audit(db, actor(req), { entityType: 'client_listing', entityId: id, action: 'client_listing.owner_viewed', details: { property: row.title } });
+  res.set('Cache-Control', 'private, no-store').json({
+    listing: { id: row.id, title: row.title, city: row.city, state: row.state, price_label: row.price_label, property_address: row.property_address, listing_status: row.listing_status, listed_at: row.created_at },
+    owner: { name: row.owner_name, phone: row.owner_phone, address: row.owner_address, account_email: row.account_email, google_account: row.google_account },
+    leads, counts,
+  });
+}));
+
 /* -------------------------------- prospects -------------------------------- */
 
 router.get('/prospects', requirePerm('prospects', 'view'), h(async (req, res) => {

@@ -37,5 +37,6 @@ export const fromApi = (r) => ({
   tag: r.tag || (r.featured ? 'Featured' : 'Listing'),
   description: r.description || '',
   featured: !!r.featured,
+  hasTour: !!r.has_tour,
   images: (r.images || []).map((i) => i.url),
 });

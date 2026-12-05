@@ -39,3 +39,23 @@ services:
         sync: false
       - key: MAIL_FROM
         sync: false
+      # R2 (photos and 360° pictures). The upload page and tours do not work without these.
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_PUBLIC_URL
+        sync: false
+      # "List your property" and 360° tours (defaults shown; change only if you need to)
+      - key: LISTING_AUTO_PUBLISH   # true = client listings go live at once; false = wait for admin approval
+        value: "true"
+      - key: MAX_LISTINGS_PER_USER
+        value: "10"
+      - key: LISTING_SUBMIT_GAP_SECONDS
+        value: "30"
+      - key: MAX_PANORAMA_SCENES
+        value: "8"

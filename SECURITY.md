@@ -2,7 +2,7 @@
 
 Scope: the whole project (backend API, frontend, database migrations, config files, the `dist/` build and the docs).
 Method: every route was read, then the **running API was attacked directly with HTTP requests** (no frontend involved), against a real
-PostgreSQL database. The attack script is now part of the project: `backend/tests/security.test.js` (113 checks).
+PostgreSQL database. The attack script is now part of the project: `backend/tests/security.test.js` (113 checks for the original API, plus Part 3 for client listings and 360° tours, see section 7).
 
 ## 1. "Is authentication / authorization only checked in the frontend?"
 
@@ -89,3 +89,21 @@ cd backend
 AUTH_RATE_LIMIT=1000 npm start                      # in one terminal
 API=http://localhost:5000/api ADMIN_EMAIL=you@example.com ADMIN_PASSWORD=... JWT_SECRET=<value from .env> npm run test:security
 ```
+
+## 7. Client listings and 360° tours (added later)
+
+| Rule | Where it is enforced | Tested by |
+|---|---|---|
+| Only a listing's owner can read, edit, delete, add photos to or save the plot of it; anyone else gets `404`, not `403` | every query in `routes/listings.js` includes `created_by = req.user.id AND listing_source = 'client'` | `security.test.js` Part 3: user B, staff (view only) and staff (every permission) against user A's listing |
+| `role`, `listing_source`, `listing_status`, `featured`, `tag`, `created_by`, `id`, `images` in the body are ignored | `parseAll` / the INSERT list in `routes/listings.js` set them on the server | same, "body field … is ignored" checks |
+| Name 2-80, addresses 5-300 characters, phone a 10-digit Indian mobile, all of them **text** (objects and arrays are refused) | `parseOwner`, `parsePropertyAddress` | 14 rejected cases and the edge case at the limits |
+| One new listing per account every 30 s, 10 listings per account | `createLimiter`, `MAX_LISTINGS_PER_USER` | second create returns `429` |
+| Owner name, phone and residential address never appear in a public response; they sit in their own table and are read only by `GET /api/crm/client-listings/:id` (administrators only, not even staff with every permission; each view is audited) | `listing_owners`, `requireAdmin`, `crm_audit_log` | leak scan of public, list, plot, tour and facets responses as anonymous, user B, owner, staff and admin |
+| Hidden (pending / unpublished) listings and their tours are `404` for the public and for other users | `visibleTo` in `routes/properties.js` | unpublish / publish checks |
+| Panorama upload: owner or admin or staff with the properties-edit permission only; JPEG or WebP, 8 MB, preview 300 KB; the key must be under this listing's folder; the file in R2 is read back to confirm real type and pixel size before the room is saved | `routes/panoramas.js` (`/presign`, `/commit`) | wrong owner, wrong type, size, wrong prefix, traversal and fake-preview cases; 60 requests per 10 minutes per account |
+| Text with `<script>` is data, not markup: the API answers JSON with `nosniff`, and the frontend has no `dangerouslySetInnerHTML`, `innerHTML` or `document.write` | React escaping, helmet | stored-script test and a source scan |
+| Deleting a listing removes the owner row, plot, rooms, arrows (cascade) and the R2 files | `DELETE /api/listings/:id` | database counts after delete (needs `DATABASE_URL`); R2 removal is a source check |
+
+Known limits: a staff member who was given the properties **edit** permission can change any listing's tour (the admin property form needs this). Panorama pictures are public by URL once the listing is published, like the photos; the file names are random, so they cannot be guessed, but anyone who has a link can open it.
+
+Run Part 3 on a throwaway database with the server started as `LISTING_SUBMIT_GAP_SECONDS=1 AUTH_RATE_LIMIT=1000 npm start`, and pass `DATABASE_URL` as well to include the room, hotspot and cascade checks.

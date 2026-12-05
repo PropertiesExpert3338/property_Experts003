@@ -27,7 +27,7 @@ const sig = (pts, lens, unit) => `${pts.map((q) => `${q.x},${q.y}`).join(';')}|$
  * canEdit=false (everyone except admins): shows the saved plot layout and its results only.
  * canEdit=true (admins): the full drawing tool plus Save / Remove. The API enforces the same rule.
  */
-export default function PlotAreaCalculator({ property, savedPlot = null, canEdit = false, onSave, onRemove }) {
+export default function PlotAreaCalculator({ property, savedPlot = null, canEdit = false, onSave, onRemove, savedMessage = 'Plot saved. Visitors can now see this layout.', title, intro }) {
   const readOnly = !canEdit;
   const svgRef = useRef(null);
   const [pts, setPts] = useState(savedPlot?.points || []);
@@ -60,7 +60,7 @@ export default function PlotAreaCalculator({ property, savedPlot = null, canEdit
   const dirty = !readOnly && !!result && sig(pts, lengths, unitId) !== (savedPlot ? sig(savedPlot.points, savedPlot.lengths, savedPlot.unit) : '');
   const save = async () => {
     setSaving(true);
-    try { await onSave({ points: pts, lengths: lengths.map((n) => parseFloat(n)), unit: unitId }); setToast('Plot saved. Visitors can now see this layout.'); }
+    try { await onSave({ points: pts, lengths: lengths.map((n) => parseFloat(n)), unit: unitId }); setToast(savedMessage); }
     catch (e) { setToast(errMsg(e, 'Could not save the plot.')); }
     finally { setSaving(false); }
   };
@@ -93,11 +93,11 @@ export default function PlotAreaCalculator({ property, savedPlot = null, canEdit
 
   return (
     <Box id="plot-calculator" sx={{ mt: { xs: 6, md: 8 } }}>
-      <Typography variant="h3" component="h2" sx={{ fontSize: 28 }}>{readOnly ? 'Plot layout & area' : 'Plot area calculator'}</Typography>
+      <Typography variant="h3" component="h2" sx={{ fontSize: 28 }}>{title || (readOnly ? 'Plot layout & area' : 'Plot area calculator')}</Typography>
       <Typography color="text.secondary" sx={{ mt: 1, mb: 3, maxWidth: 720, lineHeight: 1.7 }}>
-        {readOnly
+        {intro || (readOnly
           ? 'The measured outline of this plot, with its area in sq.ft., acres, cents, guntha and more.'
-          : 'Sketch the plot’s outline, enter the measured length of each side, and save it. Visitors see the saved layout but can’t change it.'}
+          : 'Sketch the plot’s outline, enter the measured length of each side, and save it. Visitors see the saved layout but can’t change it.')}
       </Typography>
 
       <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1.25fr) minmax(0, 1fr)' }, alignItems: 'start' }}>

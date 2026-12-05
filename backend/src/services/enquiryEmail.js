@@ -78,7 +78,7 @@ function build(e, { link = '', when = '' } = {}) {
     <div style="width:36px;height:3px;background:${C.gold};margin:8px 0 14px;line-height:3px;font-size:3px">&nbsp;</div>
     <div class="h1" style="font:700 38px/44px ${SERIF};color:${C.ink}">${esc(title)}</div>
     <div style="margin-top:20px;font:700 17px/24px ${SANS};color:${C.ink}">Hello Admin,</div>
-    <div style="font:14px/22px ${SANS};color:${C.muted}">${isContact ? 'You have received a new contact message on propertybricks.' : 'You have received a new enquiry for a property on propertybricks.'}</div>
+    <div style="font:14px/22px ${SANS};color:${C.muted}">${isContact ? 'You have received a new contact message on propertiesExperts.' : 'You have received a new enquiry for a property on propertiesExperts.'}</div>
   </td></tr>
 
   <tr><td class="pad" style="padding:22px 32px 8px">

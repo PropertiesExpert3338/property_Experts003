@@ -15,6 +15,7 @@ import SupportAgentOutlined from '@mui/icons-material/SupportAgentOutlined';
 import PropertyCard, { PropertyCardSkeleton } from '../components/PropertyCard';
 import { useFacets } from '../context/CatalogContext';
 import { usePage } from '../lib/usePage';
+import useStartListing from '../lib/useStartListing';
 import { BUDGETS, fromApi } from '../lib/format';
 
 const SORTS = { featured: 'Featured first', low: 'Price: low to high', high: 'Price: high to low', area: 'Largest area' };
@@ -43,6 +44,7 @@ const Pick = ({ label, value, onChange, options }) => (
 
 export default function Home() {
   const { cities: CITIES, types: TYPES } = useFacets();
+  const startListing = useStartListing();
   const [sp, setSp] = useSearchParams();
   const isPhone = useMediaQuery((t) => t.breakpoints.down('sm'));
   const [showFilters, setShowFilters] = useState(false); // phones: City / Type / Budget open from the filter icon
@@ -76,6 +78,7 @@ export default function Home() {
               </Stack>
             ))}
           </Stack>
+          <Button onClick={startListing} variant="outlined" size="small" sx={{ mt: { xs: 1.5, sm: 2 }, color: 'white', borderColor: 'rgba(255,255,255,.55)', textTransform: 'none', '&:hover': { borderColor: 'white', bgcolor: 'rgba(255,255,255,.1)' } }}>Own a property? List it with us</Button>
           <Stack role="search" direction={{ xs: 'column', md: 'row' }} alignItems={{ md: 'center' }} sx={{ mt: { xs: 2.25, sm: 5 }, bgcolor: 'white', color: 'text.primary', borderRadius: { xs: '14px', md: '14px' }, p: { xs: 0.625, md: 1 }, maxWidth: 1000, boxShadow: '0 20px 50px rgba(0,0,0,.22)' }}>
             <Field label="Search" noLeftXs noLeftMd hideLabelXs>
               <Stack direction="row" alignItems="center" spacing={1} sx={{ bgcolor: { xs: '#f3f5f2', md: 'transparent' }, borderRadius: '10px', px: { xs: 1.25, md: 0 }, minHeight: { xs: 44, md: 'auto' } }}>

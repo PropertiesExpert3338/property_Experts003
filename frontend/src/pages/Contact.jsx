@@ -17,7 +17,7 @@ export default function Contact() {
   const [busy, setBusy] = useState(false);
   const [hp, setHp] = useState(''); // hidden field: people never see it, bots fill it
   const [fail, setFail] = useState('');
-  useEffect(() => { document.title = 'Contact · propertybricks'; }, []);
+  useEffect(() => { document.title = 'Contact · propertiesExperts'; }, []);
   const set = (k) => (e) => setV({ ...v, [k]: k === 'phone' ? e.target.value.replace(/\D/g, '').slice(0, 10) : e.target.value });
 
   const submit = async (e) => {

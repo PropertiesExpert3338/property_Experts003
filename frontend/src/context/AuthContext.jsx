@@ -13,6 +13,10 @@ export const useAuth = () => useContext(Ctx);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [ready, setReady] = useState(!getToken()); // nothing to check when there is no saved token
+  // The "sign in to list your property" pop-up. `returnTo` is where the person was heading, so they land there after signing in.
+  const [prompt, setPrompt] = useState({ open: false, returnTo: '/' });
+  const openSignIn = useCallback((returnTo = '/') => setPrompt({ open: true, returnTo }), []);
+  const closeSignIn = useCallback(() => setPrompt((p) => ({ ...p, open: false })), []);
 
   useEffect(() => {
     if (!getToken()) return;
@@ -33,6 +37,6 @@ export function AuthProvider({ children }) {
   // The server decides who may do what and sends the answer in `user.access` (see /auth/me). Nothing here works out roles or
   // permissions; these helpers only read that answer to show or hide menus and buttons. The API checks every request itself.
   const can = useCallback((module, action = 'view') => !!user?.access?.modules?.[module]?.includes(action), [user]);
-  const value = useMemo(() => ({ user, ready, can, isAdmin: !!user?.access?.admin, canCrm: !!user?.access?.crm, login, register, loginWithGoogle, logout }), [user, ready, can, login, register, loginWithGoogle, logout]);
+  const value = useMemo(() => ({ user, ready, can, isAdmin: !!user?.access?.admin, canCrm: !!user?.access?.crm, login, register, loginWithGoogle, logout, prompt, openSignIn, closeSignIn }), [user, ready, can, login, register, loginWithGoogle, logout, prompt, openSignIn, closeSignIn]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

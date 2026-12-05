@@ -10,7 +10,7 @@ const SERIF = "Georgia,'Times New Roman',serif";
 const SANS = "'Segoe UI',Helvetica,Arial,sans-serif";
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const company = () => process.env.COMPANY_NAME || 'propertybricks';
+const company = () => process.env.COMPANY_NAME || 'propertiesExperts';
 const siteUrl = () => (process.env.FRONTEND_URL || '').split(',')[0].trim().replace(/\/$/, '');
 const inr = (n) => `₹${Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 const dateLong = (iso) => (iso ? new Date(`${String(iso).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '');
