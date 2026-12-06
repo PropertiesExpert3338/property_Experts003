@@ -74,7 +74,7 @@ router.post('/google', limiter, async (req, res, next) => {
     try {
       const ticket = await googleClient.verifyIdToken({ idToken: credential, audience: process.env.GOOGLE_CLIENT_ID });
       p = ticket.getPayload();
-    } catch { return res.status(401).json({ error: 'Google sign-in failed. Please try again.' }); }
+    } catch (e) { console.error('Google token rejected:', e.message); return res.status(401).json({ error: 'Google sign-in failed. Please try again.' }); } // logged: audience mismatch means the client IDs differ
     const email = String(p.email || '').trim().toLowerCase();
     if (!p.sub || !email || p.email_verified !== true) return res.status(401).json({ error: 'Your Google email address is not verified.' });
     const name = String(p.name || email.split('@')[0]).trim().slice(0, 100);

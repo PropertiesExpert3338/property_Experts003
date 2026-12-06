@@ -126,7 +126,7 @@ export default function Home() {
           <Alert severity="error" action={<Button color="inherit" size="small" onClick={reload}>Try again</Button>}>{error}</Alert>
         ) : list.length > 0 ? (
           <>
-            <Box sx={GRID}>{list.map((p) => <PropertyCard key={p.id} p={p} />)}</Box>
+            <Box sx={GRID}>{list.map((p, i) => <PropertyCard key={p.id} p={p} eager={i < 3} />)}</Box>
             {pageCount > 1 && (
               <Stack component="nav" aria-label="Pages of properties" alignItems="center" spacing={0.75} sx={{ mt: { xs: 2, sm: 4 } }}>
                 <Pagination count={pageCount} page={page} onChange={(_, v) => goPage(v)} color="primary" shape="rounded" boundaryCount={1} siblingCount={isPhone ? 0 : 1} size={isPhone ? 'medium' : 'large'} />

@@ -148,7 +148,7 @@ async function handleImageUpload(req, res, next, mayUpload) {
         ? res.status(404).json({ error: 'Property not found' })
         : res.status(403).json({ error: 'You do not have permission to add images to this property.' });
     }
-    const count = await client.query("SELECT COUNT(*)::int AS n FROM media_files WHERE property_id=$1 AND file_type='image'", [req.params.id]);
+    const count = await client.query("SELECT COUNT(*)::int AS n, COALESCE(MAX(sort_order)+1,0) AS next FROM media_files WHERE property_id=$1 AND file_type='image'", [req.params.id]);
     if (count.rows[0].n >= MAX_IMAGES) {
       await client.query('ROLLBACK'); transaction = false;
       return res.status(400).json({ error: 'A property can have up to 12 images.' });
@@ -156,12 +156,11 @@ async function handleImageUpload(req, res, next, mayUpload) {
     objectKey = `properties/${req.params.id}/${crypto.randomUUID()}.${imageType.ext}`;
     await r2.send(new PutObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: objectKey, Body: req.body, ContentLength: req.body.length, ContentType: mimeType }));
     const fileUrl = `${process.env.R2_PUBLIC_URL.replace(/\/+$/, '')}/${objectKey}`;
-    const start = await client.query("SELECT COALESCE(MAX(sort_order)+1,0) AS n FROM media_files WHERE property_id=$1 AND file_type='image'", [req.params.id]);
     const inserted = await client.query(
       `INSERT INTO media_files(property_id,file_name,object_key,file_type,mime_type,file_size,file_url,alt_text,sort_order)
        VALUES($1,$2,$3,'image',$4,$5,$6,$7,$8)
        RETURNING id,file_name,file_url AS url,alt_text,sort_order`,
-      [req.params.id, `property-${req.params.id}-${crypto.randomUUID()}.${imageType.ext}`, objectKey, mimeType, req.body.length, fileUrl, `${p.title} property photo`, Number(start.rows[0].n)]
+      [req.params.id, `property-${req.params.id}-${crypto.randomUUID()}.${imageType.ext}`, objectKey, mimeType, req.body.length, fileUrl, `${p.title} property photo`, Number(count.rows[0].next)]
     );
     await client.query('COMMIT'); transaction = false;
     publicCache.clear();
@@ -223,20 +222,22 @@ async function commitImageUpload(req, res, next, mayUpload) {
     const property = (await db.query('SELECT id,title,created_by,listing_source FROM properties WHERE id=$1', [req.params.id])).rows[0];
     const verdict = property ? mayUpload(property) : 'missing';
     if (verdict !== true) return imageAccessError(res, verdict);
-    const registered = await db.query('SELECT id FROM media_files WHERE object_key=$1', [objectKey]);
+    // The three checks are independent, so they run at the same time instead of one after another.
+    const notFound = (e) => (e?.$metadata?.httpStatusCode === 404 || e?.name === 'NotFound' || e?.name === 'NoSuchKey' ? null : Promise.reject(e));
+    const [registered, head, stored] = await Promise.all([
+      db.query('SELECT id FROM media_files WHERE object_key=$1', [objectKey]),
+      r2.send(new HeadObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: objectKey })).catch(notFound),
+      r2.send(new GetObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: objectKey, Range: 'bytes=0-11' })).catch(notFound),
+    ]);
     if (registered.rowCount) return bad(res, 'This upload was already saved.');
     cleanupObject = true;
-
-    const head = await r2.send(new HeadObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: objectKey }))
-      .catch((e) => (e?.$metadata?.httpStatusCode === 404 || e?.name === 'NotFound' ? null : Promise.reject(e)));
-    if (!head) return bad(res, 'The file did not arrive. Please upload it again.');
+    if (!head || !stored) return bad(res, 'The file did not arrive. Please upload it again.');
     const mimeType = String(head.ContentType || '').split(';')[0].trim().toLowerCase();
     const imageType = IMAGE_TYPES[mimeType];
     if (!imageType || imageType.ext !== match[2]) return bad(res, 'The uploaded file type is invalid.');
     if (!Number.isInteger(Number(head.ContentLength)) || Number(head.ContentLength) <= 0 || Number(head.ContentLength) > MAX_IMAGE_BYTES) {
       return bad(res, 'Each image must be 4 MB or smaller.');
     }
-    const stored = await r2.send(new GetObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: objectKey, Range: 'bytes=0-11' }));
     const signature = Buffer.from(await stored.Body.transformToByteArray());
     if (!imageType.matches(signature)) return bad(res, 'The uploaded file is not a valid image.');
 

@@ -178,6 +178,8 @@ Run these from the `frontend` folder, because that is the folder Vercel builds.
 | 404 when refreshing `/admin` or `/property/…` | The rewrite in `frontend/vercel.json` is missing or the Root Directory is wrong. |
 | Console: "Refused to load … Content Security Policy" | A source is not allowed in the CSP header in `frontend/vercel.json`. Add that host to the matching directive, or remove the header temporarily to confirm. |
 | Google button missing | `VITE_GOOGLE_CLIENT_ID` not set on Vercel (redeploy needed). |
+| Google sign-in fails after picking an account | Render's `GOOGLE_CLIENT_ID` must be the same value as Vercel's `VITE_GOOGLE_CLIENT_ID`; the Render log shows `Google token rejected: …` with the reason. Also run `npm run migrate` once (adds the `google_sub` column). |
+| Camera says permission denied on the live site | The `Permissions-Policy` header in `frontend/vercel.json` must contain `camera=(self)`; redeploy after changing it. |
 | Google says "origin_mismatch" | The Vercel address isn't listed under Authorized JavaScript origins. |
 | Vercel preview URLs can't log in | Preview addresses aren't in `FRONTEND_URL`. Test on the production address. |
 | Changing an environment variable has no effect | Vite bakes them in at build time. Redeploy. |
