@@ -157,6 +157,7 @@ Found while running every test suite against a real PostgreSQL 16 database and t
 | S2 | Uploaded photos are resized to 1600 px at quality 0.78 (was 1920 / 0.82) | `lib/listingImageUpload.js` | Smaller files: faster uploads and faster pages for every visitor. Photos are shown at most about 1200 px wide |
 | S3 | Photos are shrunk when chosen, 4 uploaded at once, and the server's save checks run in parallel | `lib/listingImageUpload.js`, `services/propertyShared.js` | Less waiting after pressing Save |
 | S4 | Keep-alive ping every 10 minutes | `.github/workflows/keep-api-awake.yml` | Stops Render's free plan sleeping, which caused the longest waits. Needs the `API_URL` variable (see the file) |
+<<<<<<< HEAD
 
 ### Round 4 (360° tours)
 
@@ -166,3 +167,5 @@ Found while running every test suite against a real PostgreSQL 16 database and t
 | T2 | The tour's room list, viewer code, Pannellum and first picture start together (and on hover/touch, before the click) | `components/tour/TourSection.jsx`, `lib/prefetch.js` | They used to load one after the other |
 | T3 | After a room shows, the rooms its arrows lead to are downloaded quietly | `components/tour/TourViewer.jsx` | Tapping an arrow opens the next room at once |
 | T4 | Room picture and preview upload at the same time | `components/tour/TourEditor.jsx` | Saves the preview's separate wait |
+=======
+>>>>>>> 31d616eafc015e14f4b98ebc8b4ba3c6a6dce892
