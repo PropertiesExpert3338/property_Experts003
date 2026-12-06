@@ -94,8 +94,8 @@ export default function TourViewer({ scenes, sceneId, onSceneChange, picking = f
   const current = shown ?? want;
   return (
     <Box>
-      <Box sx={{ position: 'relative', borderRadius: '10px', overflow: 'hidden', bgcolor: '#0f172a', cursor: picking ? 'crosshair' : 'grab', outline: picking ? '3px solid' : 'none', outlineColor: 'primary.main' }}>
-        <Box ref={box} sx={{ width: '100%', height }} role="img" aria-label="360 degree tour. Drag to look around." />
+      <Box sx={{ position: 'relative', height, borderRadius: '10px', overflow: 'hidden', bgcolor: '#0f172a', cursor: picking ? 'crosshair' : 'grab', outline: picking ? '3px solid' : 'none', outlineColor: 'primary.main' }}>
+        <Box ref={box} sx={{ width: '100%', height: '100%' }} role="img" aria-label="360 degree tour. Drag to look around." />
         {status === 'loading' && <Box sx={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', pointerEvents: 'none' }}><CircularProgress size={32} sx={{ color: 'white' }} aria-label="Loading the 360° picture" /></Box>}
       </Box>
       {status === 'error' && <Alert severity="error" sx={{ mt: 1 }}>The 360° picture could not be loaded. Check your connection and try again.</Alert>}
