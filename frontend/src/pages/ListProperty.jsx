@@ -18,7 +18,7 @@ import { useAuth } from '../context/AuthContext';
 import { useFacets } from '../context/CatalogContext';
 import NotFoundBlock from '../components/NotFoundBlock';
 import CameraCapture from '../components/CameraCapture';
-import { prepareListingImage, uploadWithConcurrency } from '../lib/listingImageUpload';
+import { prefetchListingImages, prepareListingImage, uploadWithConcurrency } from '../lib/listingImageUpload';
 import { uploadListingImage } from '../lib/uploadListingImage';
 import { MAIN_TYPES, PROPERTY_TYPES } from '../config/propertyTypes';
 
@@ -96,6 +96,7 @@ export default function ListProperty() {
     setFail(valid.length !== chosen.length ? 'Choose JPEG, PNG or WebP photos no larger than 20 MB each.' : '');
     const room = Math.max(MAX_PHOTOS - stored.length - files.length, 0);
     setErr((p) => ({ ...p, photos: valid.length > room ? `A listing can have up to ${MAX_PHOTOS} photos in total.` : '' }));
+    prefetchListingImages(valid.slice(0, room));
     setFiles((cur) => [...cur, ...valid.slice(0, room)]);
   };
   const chooseImages = (e) => { const chosen = Array.from(e.target.files || []); e.target.value = ''; addImages(chosen); };

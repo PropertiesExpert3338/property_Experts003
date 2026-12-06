@@ -41,4 +41,4 @@ let generation = 0;
 export const clearApiCache = () => { generation += 1; store.clear(); inflight.clear(); };
 
 export const errMsg = (e, fallback = 'Something went wrong. Please try again.') =>
-  e?.response?.data?.error || (e?.code === 'ERR_NETWORK' || e?.code === 'ECONNABORTED' ? 'Cannot reach the server right now. Please try again in a moment.' : fallback);
+  e?.response?.data?.error || (e?.userMessage && e.message) || (e?.code === 'ERR_NETWORK' || e?.code === 'ECONNABORTED' ? 'Cannot reach the server right now. Please try again in a moment.' : fallback);

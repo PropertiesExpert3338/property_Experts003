@@ -14,7 +14,7 @@ import { useAuth } from '../context/AuthContext';
 import { useFacets } from '../context/CatalogContext';
 import NotFoundBlock from '../components/NotFoundBlock';
 import CameraCapture from '../components/CameraCapture';
-import { prepareListingImage, uploadWithConcurrency } from '../lib/listingImageUpload';
+import { prefetchListingImages, prepareListingImage, uploadWithConcurrency } from '../lib/listingImageUpload';
 import { uploadListingImage } from '../lib/uploadListingImage';
 import { MAIN_TYPES, PROPERTY_TYPES } from '../config/propertyTypes';
 
@@ -67,6 +67,7 @@ export default function PropertyForm() {
     const linkCount = v.images.split('\n').filter((s) => s.trim()).length;
     const available = Math.max(12 - linkCount - storedImages.length - uploadFiles.length, 0);
     if (valid.length > available) setErr((p) => ({ ...p, images: 'A property can have up to 12 images in total.' }));
+    prefetchListingImages(valid.slice(0, available));
     setUploadFiles((current) => [...current, ...valid.slice(0, available)]);
   };
   const chooseImages = (e) => { const chosen = Array.from(e.target.files || []); e.target.value = ''; addImages(chosen); };

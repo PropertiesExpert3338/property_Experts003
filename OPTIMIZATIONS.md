@@ -148,3 +148,21 @@ Found while running every test suite against a real PostgreSQL 16 database and t
 | R3 | **A mistake on the \"List your property\" form no longer starts the 30 second wait** | `routes/listings.js` | `skipFailedRequests: true`: only a saved listing counts towards the limit, so a typo (400) does not lock the person out |
 | R4 | `API_RATE_LIMIT` setting (default 300 per minute, unchanged) | `server.js`, `.env.example` | Lets the security tests run without being throttled by the general limit |
 | R5 | Brand name in page titles, footer, emails and quotation PDFs | several files | They still said \"propertybricks\" while the header shows propertiesExperts. Legal and copyright lines were left as they are |
+
+### Round 3
+
+| # | Change | Where | Why |
+|---|---|---|---|
+| S1 | First 3 listing photos load at once (`eager`, high priority) | `PropertyCard.jsx`, `Home.jsx` | They were lazy like the rest, which delayed the first visible picture |
+| S2 | Uploaded photos are resized to 1600 px at quality 0.78 (was 1920 / 0.82) | `lib/listingImageUpload.js` | Smaller files: faster uploads and faster pages for every visitor. Photos are shown at most about 1200 px wide |
+| S3 | Photos are shrunk when chosen, 4 uploaded at once, and the server's save checks run in parallel | `lib/listingImageUpload.js`, `services/propertyShared.js` | Less waiting after pressing Save |
+| S4 | Keep-alive ping every 10 minutes | `.github/workflows/keep-api-awake.yml` | Stops Render's free plan sleeping, which caused the longest waits. Needs the `API_URL` variable (see the file) |
+
+### Round 4 (360° tours)
+
+| # | Change | Where | Why |
+|---|---|---|---|
+| T1 | 360° pictures are prepared at 3072 x 1536 (was 4096 x 2048), WebP 80% | `lib/panoramaPrep.js` | Roughly half the bytes and a lighter GPU upload, so a room appears sooner, especially on phones. The server still accepts up to 4096 |
+| T2 | The tour's room list, viewer code, Pannellum and first picture start together (and on hover/touch, before the click) | `components/tour/TourSection.jsx`, `lib/prefetch.js` | They used to load one after the other |
+| T3 | After a room shows, the rooms its arrows lead to are downloaded quietly | `components/tour/TourViewer.jsx` | Tapping an arrow opens the next room at once |
+| T4 | Room picture and preview upload at the same time | `components/tour/TourEditor.jsx` | Saves the preview's separate wait |

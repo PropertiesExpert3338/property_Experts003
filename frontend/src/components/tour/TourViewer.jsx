@@ -13,8 +13,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Chip, CircularProgress, Stack } from '@mui/material';
 import 'pannellum/build/pannellum.css';
+import { warmImage, whenIdle } from '../../lib/prefetch';
+import { panoramaView } from '../../lib/panoramaFov';
 
 const sid = (id) => String(id);
+// A wide phone panorama covers only part of the sphere: tell Pannellum, so it does not stretch the picture round 360°.
+const partial = (s) => { const v = panoramaView(s.width, s.height); return v.full ? {} : { haov: v.haov, vaov: v.vaov, vOffset: 0, maxHfov: Math.min(120, v.haov), minHfov: Math.min(50, v.haov) }; };
 
 export default function TourViewer({ scenes, sceneId, onSceneChange, picking = false, onPick, chips = false, height = 420 }) {
   const box = useRef(null), viewer = useRef(null);
@@ -29,7 +33,7 @@ export default function TourViewer({ scenes, sceneId, onSceneChange, picking = f
   const wantRef = useRef(want); wantRef.current = want;
   const lastView = useRef(null); // where the person was looking, so adding an arrow does not throw the view back to the start
   // The viewer is rebuilt only when the pictures or arrows really change (not on every render).
-  const signature = JSON.stringify(ordered.map((s) => [s.id, s.url, s.thumb_url, s.initial_yaw, s.name, (s.hotspots || []).map((h) => [h.id, h.target_scene_id, h.label, h.yaw, h.pitch])]));
+  const signature = JSON.stringify(ordered.map((s) => [s.id, s.url, s.thumb_url, s.width, s.height, s.initial_yaw, s.name, (s.hotspots || []).map((h) => [h.id, h.target_scene_id, h.label, h.yaw, h.pitch])]));
 
   useEffect(() => {
     if (!ordered.length || !box.current) return undefined;
@@ -42,13 +46,20 @@ export default function TourViewer({ scenes, sceneId, onSceneChange, picking = f
       const config = {
         default: { firstScene: sid(wantRef.current), sceneFadeDuration: 800, autoLoad: true, showControls: true, showFullscreenCtrl: true, hfov: view ? view.hfov : 100, minHfov: 50, maxHfov: 120, compass: false, orientationOnByDefault: false },
         scenes: Object.fromEntries(ordered.map((s) => [sid(s.id), {
-          type: 'equirectangular', panorama: s.url, preview: s.thumb_url || undefined, title: s.name, yaw: view && sid(s.id) === view.scene ? view.yaw : s.initial_yaw || 0, pitch: view && sid(s.id) === view.scene ? view.pitch : 0,
+          type: 'equirectangular', ...partial(s), panorama: s.url, preview: s.thumb_url || undefined, title: s.name, yaw: view && sid(s.id) === view.scene ? view.yaw : s.initial_yaw || 0, pitch: view && sid(s.id) === view.scene ? view.pitch : 0,
           hotSpots: (s.hotspots || []).filter((h) => ids.has(sid(h.target_scene_id))).map((h) => ({ id: sid(h.id), pitch: h.pitch, yaw: h.yaw, type: 'scene', text: h.label, sceneId: sid(h.target_scene_id) })),
         }])),
       };
       v = window.pannellum.viewer(box.current, config);
       viewer.current = v;
-      v.on('load', () => { if (!dead) setStatus('ready'); });
+      // Once a room is showing, quietly download the rooms its arrows lead to, so tapping an arrow opens the next room at once.
+      const warmNext = () => {
+        try {
+          const here = ordered.find((s) => sid(s.id) === sid(v.getScene()));
+          (here?.hotspots || []).forEach((h) => warmImage(ordered.find((s) => sid(s.id) === sid(h.target_scene_id))?.url));
+        } catch { /* viewer gone */ }
+      };
+      v.on('load', () => { if (!dead) { setStatus('ready'); whenIdle(warmNext); } });
       v.on('error', () => { if (!dead) setStatus('error'); });
       v.on('scenechange', (id) => { live.current.current = id; setShown(Number(id)); live.current.onSceneChange?.(Number(id)); });
       // A click that is not a drag: report where it landed (pitch/yaw), as Pannellum's own coordinates.

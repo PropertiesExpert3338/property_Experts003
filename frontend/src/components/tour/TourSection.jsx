@@ -10,15 +10,29 @@ import { lazy, Suspense, useState } from 'react';
 import { Alert, Box, Button, Skeleton, Stack, Typography } from '@mui/material';
 import ThreeSixtyRounded from '@mui/icons-material/ThreeSixtyRounded';
 import { cachedGet, errMsg } from '../../lib/api';
+import { warmImage } from '../../lib/prefetch';
 
-const TourViewer = lazy(() => import('./TourViewer')); // its own chunk (viewer + Pannellum + CSS)
+const loadViewer = () => import('./TourViewer'); // its own chunk (viewer + Pannellum + CSS)
+const TourViewer = lazy(loadViewer);
+
+// Everything the tour needs, started in parallel instead of one step after the other: the room list, the viewer code,
+// Pannellum, and the first room's picture. Called on hover / touch (before the click) and again on the click itself.
+function warm(propertyId) {
+  loadViewer().catch(() => {});
+  import('pannellum/build/pannellum.js').catch(() => {});
+  return cachedGet(`/properties/${propertyId}/tour`, { ttl: 60000 }).then((d) => {
+    const ordered = [...(d.scenes || [])].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+    warmImage((ordered.find((s) => s.is_start) || ordered[0])?.url);
+    return d;
+  });
+}
 
 export default function TourSection({ propertyId }) {
   const [state, setState] = useState({ phase: 'idle', scenes: [], error: '' }); // idle | loading | ready | error
 
   const open = () => {
     setState({ phase: 'loading', scenes: [], error: '' });
-    cachedGet(`/properties/${propertyId}/tour`, { ttl: 60000 })
+    warm(propertyId)
       .then((d) => setState({ phase: d.scenes?.length ? 'ready' : 'error', scenes: d.scenes || [], error: d.scenes?.length ? '' : 'This tour is not available right now.' }))
       .catch((e) => setState({ phase: 'error', scenes: [], error: errMsg(e, 'Could not load the 360° tour. Please try again.') }));
   };
@@ -32,7 +46,7 @@ export default function TourSection({ propertyId }) {
             <Typography sx={{ fontWeight: 600 }}>Walk through this property from your phone or computer</Typography>
             <Typography variant="body2" color="text.secondary">Look around each room and tap the arrows to move to the next one.</Typography>
           </Box>
-          <Button variant="contained" startIcon={<ThreeSixtyRounded />} onClick={open} sx={{ flexShrink: 0 }}>View 360° tour</Button>
+          <Button variant="contained" startIcon={<ThreeSixtyRounded />} onClick={open} onPointerEnter={() => warm(propertyId).catch(() => {})} onTouchStart={() => warm(propertyId).catch(() => {})} onFocus={() => warm(propertyId).catch(() => {})} sx={{ flexShrink: 0 }}>View 360° tour</Button>
         </Stack>
       )}
       {state.phase === 'loading' && <Skeleton variant="rounded" height={420} />}

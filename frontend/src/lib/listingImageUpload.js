@@ -5,12 +5,12 @@
  * prohibited. See the LICENSE file in the project root.
  */
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
-const MAX_EDGE = 1920;
-const CONCURRENCY = 2;
+const MAX_EDGE = 1600; // the largest place a photo is shown is about 1200 px wide, so 1600 still looks sharp on high-density screens
+const CONCURRENCY = 4;
 
 const canvasBlob = (canvas, type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 
-export async function prepareListingImage(file) {
+async function prepare(file) {
   if (file.size <= 500 * 1024) return file;
   if (typeof createImageBitmap !== 'function') {
     if (file.size > MAX_UPLOAD_BYTES) throw new Error('This browser cannot optimize large photos. Please use a recent browser or choose a smaller image.');
@@ -36,7 +36,7 @@ export async function prepareListingImage(file) {
     context.imageSmoothingQuality = 'high';
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
 
-    let quality = 0.82;
+    let quality = 0.78;
     let blob = await canvasBlob(canvas, 'image/webp', quality);
     if (!blob) throw new Error('Could not prepare this image. Please try another photo.');
     if (blob.type !== 'image/webp') blob = await canvasBlob(canvas, 'image/jpeg', quality);
@@ -56,6 +56,15 @@ export async function prepareListingImage(file) {
     bitmap.close?.();
   }
 }
+
+// Photos are shrunk in the background the moment they are chosen, so by the time the person presses Save the slow part
+// (decoding and re-encoding a phone photo) is already done and only the network upload is left.
+const prepared = new WeakMap();
+export function prepareListingImage(file) {
+  if (!prepared.has(file)) { const job = prepare(file); job.catch(() => {}); prepared.set(file, job); }
+  return prepared.get(file);
+}
+export function prefetchListingImages(files) { files.forEach((f) => prepareListingImage(f)); }
 
 export async function uploadWithConcurrency(files, upload, limit = CONCURRENCY) {
   let next = 0;

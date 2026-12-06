@@ -20,26 +20,49 @@ import StarBorderRounded from '@mui/icons-material/StarBorderRounded';
 import { api, errMsg, clearApiCache } from '../../lib/api';
 import { preparePanorama } from '../../lib/panoramaPrep';
 import { useToast } from '../../context/ToastContext';
-import CameraCapture from '../CameraCapture';
 import ConfirmDialog from '../ConfirmDialog';
 
 const TourViewer = lazy(() => import('./TourViewer'));
 const SUGGESTIONS = ['Living room', 'Kitchen', 'Bedroom 1', 'Bedroom 2', 'Bathroom', 'Dining room', 'Balcony'];
 // Problems with the chosen photo itself: trying again with the same file cannot help.
-const BAD_PHOTO = /twice as wide|Choose a JPEG|Could not read|only \d+ pixels|MB\. Please choose/;
+const BAD_PHOTO = /wide panorama|Choose a JPEG|Could not read|only \d+ pixels|MB\. Please choose/;
 const noEnter = (fn) => (e) => { if (e.key === 'Enter') { e.preventDefault(); fn?.(); } }; // this editor can sit inside a form: Enter must not submit it
 
-// PUT with real upload progress (fetch cannot report it). Resolves on 2xx.
-function putFile(url, headers, blob, onProgress) {
+// PUT with real upload progress (fetch cannot report it). Resolves on 2xx. Rejects with { sent } = whether any bytes left the phone.
+function putOnce(url, headers, blob, onProgress) {
   return new Promise((resolve, reject) => {
+    let sent = false;
     const x = new XMLHttpRequest();
     x.open('PUT', url);
+    x.timeout = 120000;
     Object.entries(headers).forEach(([k, v]) => x.setRequestHeader(k, v));
-    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
-    x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new Error(`The upload was refused by the storage service (${x.status}).`)));
-    x.onerror = () => reject(new Error('The upload could not reach the storage service. Check your connection; if it keeps happening, the storage CORS setting needs the website address added.'));
+    x.upload.onprogress = (e) => { if (e.loaded > 0) sent = true; if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(Object.assign(new Error(`The upload was refused by the storage service (${x.status}).`), { status: x.status, sent })));
+    x.onerror = x.ontimeout = () => reject(Object.assign(new Error('network'), { network: true, sent }));
     x.send(blob);
   });
+}
+
+// Mobile connections drop now and then: a failed network attempt is repeated on its own (set tries > 1 to retry here; the caller below already retries with a fresh link).
+async function putFile(url, headers, blob, onProgress, tries = 1) {
+  for (let i = 1; ; i += 1) {
+    try { return await putOnce(url, headers, blob, onProgress); }
+    catch (e) {
+      const retryable = e.network || e.status >= 500 || e.status === 408 || e.status === 429;
+      if (!retryable || i >= tries) {
+        if (e.network) {
+          console.warn('Panorama upload failed', { sent: e.sent, size: blob.size });
+          throw new Error(e.sent
+            ? 'Your internet connection dropped while the picture was uploading. Tap “Try again” (it continues from the ready picture).'
+            : 'The upload was blocked before it started. Tap “Try again”; if it keeps happening, ask the site administrator to check the storage (CORS) setting.');
+        }
+        if (e.status === 403) throw new Error('The upload link expired. Tap “Try again”.');
+        throw e;
+      }
+      onProgress(0);
+      await new Promise((r) => setTimeout(r, 1000 * i * i));
+    }
+  }
 }
 
 export default function TourEditor({ propertyId }) {
@@ -54,7 +77,6 @@ export default function TourEditor({ propertyId }) {
   const [adding, setAdding] = useState(null);     // { target, label, armed } while an arrow is being placed
   const [removing, setRemoving] = useState(null); // room waiting for delete confirmation
   const [busy, setBusy] = useState(false);
-  const [cameraOpen, setCameraOpen] = useState(false);
   const [fail, setFail] = useState('');
   const abort = useRef(null);
 
@@ -81,13 +103,29 @@ export default function TourEditor({ propertyId }) {
     try {
       const prepared = j.prepared || await preparePanorama(j.file, { signal: ctl.signal, onProgress: (p, l) => set(Math.round(p * 0.5), l) });
       setJob((cur) => cur && { ...cur, prepared });
-      set(52, 'Getting an upload link');
-      const { data: { upload } } = await api.post('/panoramas/presign', {
-        property_id: propertyId, content_type: prepared.full.type, size_bytes: prepared.full.size,
-        thumb_content_type: prepared.thumb.type, thumb_size_bytes: prepared.thumb.size,
-      });
-      await putFile(upload.full.url, upload.full.headers, prepared.full, (f) => set(52 + Math.round(f * 33), 'Uploading the picture'));
-      await putFile(upload.thumb.url, upload.thumb.headers, prepared.thumb, (f) => set(85 + Math.round(f * 7), 'Uploading the preview'));
+      // Mobile connections drop now and then. Wait it out and try again by itself (up to 5 times, fresh upload link each time)
+      // so the person only sees an error if the connection stays broken.
+      let upload, lastErr;
+      for (let attempt = 1; attempt <= 5 && !upload; attempt++) {
+        if (ctl.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+        try {
+          set(52, attempt === 1 ? 'Getting an upload link' : `Connection is slow, trying again (${attempt} of 5)`);
+          const { data } = await api.post('/panoramas/presign', {
+            property_id: propertyId, content_type: prepared.full.type, size_bytes: prepared.full.size,
+            thumb_content_type: prepared.thumb.type, thumb_size_bytes: prepared.thumb.size,
+          });
+          const up = data.upload;
+          // The small preview is tiny, so it goes first; then the big picture with real progress.
+          await putFile(up.thumb.url, up.thumb.headers, prepared.thumb, () => {});
+          await putFile(up.full.url, up.full.headers, prepared.full, (f) => set(52 + Math.round(f * 40), attempt === 1 ? 'Uploading the picture' : `Uploading the picture (try ${attempt})`));
+          upload = up;
+        } catch (e) {
+          lastErr = e;
+          if (e?.response?.status && e.response.status < 500 && e.response.status !== 429) throw e; // the server said no: retrying will not change that
+          await new Promise((r) => setTimeout(r, Math.min(1000 * 2 ** (attempt - 1), 8000)));
+        }
+      }
+      if (!upload) throw lastErr || new Error('The upload could not be completed.');
       set(95, 'Saving the room');
       const { data } = await api.post('/panoramas/commit', { property_id: propertyId, name: j.name, key: upload.full.key, thumb_key: upload.thumb.key });
       setScenes((cur) => [...cur, data.scene]);
@@ -159,15 +197,17 @@ export default function TourEditor({ propertyId }) {
                   Choose file
                   <input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} />
                 </Button>
-                <Button variant="outlined" startIcon={<CameraAltRounded />} disabled={!nameOk || !!job} sx={{ height: 40 }} onClick={() => setCameraOpen(true)}>
+                {/* Opens the phone's own camera app; the moment the photo is taken it is shrunk and uploaded by itself. */}
+                <Button component="label" variant="outlined" startIcon={<CameraAltRounded />} disabled={!nameOk || !!job} sx={{ height: 40 }}>
                   Open camera
+                  <input hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={chooseFile} />
                 </Button>
               </Stack>
             </Stack>
             <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
               {SUGGESTIONS.filter((x) => !scenes.some((s) => s.name === x)).map((x) => <Chip key={x} size="small" variant="outlined" label={x} disabled={!!job} onClick={() => setName(x)} />)}
             </Stack>
-            <Typography variant="caption" color="text.secondary">The camera button opens your regular camera; use your camera app’s Panorama mode for a 360° image. The saved image must be twice as wide as tall. It is shrunk on your device before upload, so big files are fine.</Typography>
+            <Typography variant="caption" color="text.secondary">“Open camera” opens your phone’s camera app: take the picture and it uploads by itself. For a wide view, switch the camera to Panorama mode first, or use “Choose file” to pick a panorama you already took. Full 360° pictures and normal phone panoramas both work, and big files are shrunk on your device before upload.</Typography>
           </Stack>
         )}
         {job && (
@@ -193,7 +233,6 @@ export default function TourEditor({ propertyId }) {
       </Box>
 
       {fail && <Alert severity="error" onClose={() => setFail('')}>{fail}</Alert>}
-      <CameraCapture open={cameraOpen} onClose={() => setCameraOpen(false)} onCapture={startFile} />
 
       {scenes.length > 0 && (
         <>
