@@ -28,7 +28,8 @@ const { isId, bad, text, deleteObjects } = require('../services/propertyShared')
 const MAX_SCENES = Math.max(Number(process.env.MAX_PANORAMA_SCENES) || 8, 1);
 const MAX_BYTES = 8 * 1024 * 1024;          // one panorama (the browser sends ~1 MB; 8 MB is the hard ceiling)
 const MAX_THUMB_BYTES = 300 * 1024;         // the 512 x 256 preview
-const MIN_W = 1024, MAX_W = 4096, MAX_H = 2048; // equirectangular photos are twice as wide as they are tall
+const MIN_W = 1024, MAX_W = 4096, MAX_H = 2048; // full 360° photos are 2:1; phone Panorama shots are wider (up to 12:1) and show as partial panoramas
+const MIN_RATIO = 1.94, MAX_RATIO = 12;
 const EXT = { 'image/webp': 'webp', 'image/jpeg': 'jpg' };
 const TYPE_OF = { webp: 'image/webp', jpg: 'image/jpeg' };
 const notFound = (res) => res.status(404).json({ error: 'Property not found' });
@@ -132,8 +133,8 @@ router.post('/commit', requireAuth, limiter, async (req, res, next) => {
     if (full.type !== TYPE_OF[fm[3]] || !full.info || full.info.type !== full.type) return discard('The uploaded file is not a valid WebP or JPEG image.');
     if (full.size <= 0 || full.size > MAX_BYTES) return discard('A panorama can be 8 MB at most.');
     const { width, height } = full.info;
-    if (width < MIN_W || width > MAX_W || height > MAX_H || Math.abs(width / height - 2) > 0.06) {
-      return discard(`360° photos are twice as wide as they are tall, between ${MIN_W}×${MIN_W / 2} and ${MAX_W}×${MAX_H} pixels.`);
+    if (width < MIN_W || width > MAX_W || height > MAX_H || height < 1 || width / height < MIN_RATIO || width / height > MAX_RATIO) {
+      return discard(`Panoramas must be a wide picture (at least twice as wide as tall), between ${MIN_W} and ${MAX_W} pixels wide.`);
     }
     if (thumbKey) {
       const t = await inspect(thumbKey);

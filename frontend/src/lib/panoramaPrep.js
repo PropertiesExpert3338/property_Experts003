@@ -5,15 +5,17 @@
  * prohibited. See the LICENSE file in the project root.
  */
 // Gets a 360° photo ready BEFORE it is uploaded, so uploads are small and the server never has to touch a picture:
-//   1. reads the picture's size from the first bytes of the file (nothing is decoded yet) and refuses anything that is not
-//      about 2:1 ("equirectangular") with a clear message;
-//   2. shrinks it to at most 4096 x 2048 and re-encodes it as WebP (~82%), plus a 512 x 256 preview, inside a Web Worker;
+//   1. reads the picture's size from the first bytes of the file (the browser decodes it only if that fails) and refuses anything that is not
+//      a wide panorama (2:1 full 360° or a wider phone Panorama shot) with a clear message;
+//   2. shrinks it to at most 3072 x 1536 (sharp on every phone and laptop, but a much faster download and GPU upload than 4096) and re-encodes it as WebP (~80%), plus a 512 x 256 preview, inside a Web Worker;
 //   3. reports progress and can be cancelled; calling it again is the "retry".
-// Limits match the server (routes/panoramas.js): 1024 to 4096 wide, 2:1, 8 MB at most, preview 300 KB at most.
+// Limits match the server (routes/panoramas.js): 1024 to 4096 wide, 1.94:1 up to 12:1, 8 MB at most, preview 300 KB at most.
 import { renderPanorama } from './panoramaCodec.js';
 
-export const LIMITS = { maxWidth: 4096, maxHeight: 2048, minWidth: 1024, ratio: 2, ratioTolerance: 0.03, maxBytes: 8 * 1024 * 1024, maxInputBytes: 60 * 1024 * 1024, quality: 0.82, thumb: { width: 512, height: 256, quality: 0.7 } };
-export const RATIO_MESSAGE = '360° photos are twice as wide as they are tall (for example 8000 × 4000). Pick the full 360° picture from your camera or app, not a normal or cropped photo.';
+// A full 360° photo is 2:1. Phone "Panorama" shots (iPhone, Samsung...) are wider than that (about 2.5:1 to 10:1) because they
+// cover less than 360°; those are accepted too and shown as a partial panorama (see lib/panoramaFov.js).
+export const LIMITS = { maxWidth: 3072, maxWidthWide: 4096, maxHeight: 1536, minWidth: 1024, ratio: 2, minRatio: 1.94, maxRatio: 12, maxBytes: 8 * 1024 * 1024, maxInputBytes: 60 * 1024 * 1024, quality: 0.8, thumb: { width: 512, quality: 0.7 } };
+export const RATIO_MESSAGE = 'This looks like a normal photo, not a wide panorama. Take it with your camera’s Panorama mode (or pick a 360° picture that is at least twice as wide as it is tall).';
 const ACCEPT = ['image/jpeg', 'image/png', 'image/webp'];
 
 // Pixel size from the file header: PNG, JPEG (any frame type) and WebP. Returns { width, height } or null.
@@ -44,21 +46,32 @@ export function readImageSize(bytes) {
   return null;
 }
 
-export const isTwoToOne = (w, h) => w > 0 && h > 0 && Math.abs(w / h - LIMITS.ratio) <= LIMITS.ratioTolerance * LIMITS.ratio;
+export const isPanoramaShape = (w, h) => w > 0 && h > 0 && w / h >= LIMITS.minRatio && w / h <= LIMITS.maxRatio;
 
-// Target size: never bigger than 4096 x 2048, never enlarged, same shape as the original.
+// Target size: never enlarged, same shape as the original. Full 360° pictures stop at 3072 wide, wide phone panoramas at 4096.
 export function fitSize(w, h) {
-  const s = Math.min(1, LIMITS.maxWidth / w, LIMITS.maxHeight / h);
+  const cap = w / h > LIMITS.ratio * 1.03 ? LIMITS.maxWidthWide : LIMITS.maxWidth;
+  const s = Math.min(1, cap / w, LIMITS.maxHeight / h);
   return { width: Math.max(1, Math.round(w * s)), height: Math.max(1, Math.round(h * s)) };
 }
 
-// Everything that can be checked without decoding. Returns { ok:true, width, height } or { ok:false, message }.
+// Size of a picture whose header could not be read (unusual JPEG, HEIC on Safari...): let the browser decode it once.
+async function decodeSize(file) {
+  if (typeof createImageBitmap === 'undefined') return null;
+  try { const b = await createImageBitmap(file); const size = { width: b.width, height: b.height }; b.close?.(); return size; } catch { return null; }
+}
+
+// Everything that can be checked cheaply. Returns { ok:true, width, height } or { ok:false, message }.
 export async function inspectFile(file) {
-  if (!file || !ACCEPT.includes(file.type)) return { ok: false, message: 'Choose a JPEG, PNG or WebP picture.' };
+  if (!file) return { ok: false, message: 'Choose a JPEG, PNG or WebP picture.' };
+  const typeOk = ACCEPT.includes(file.type) || /^image\/(heic|heif)$/i.test(file.type) || (!file.type && /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || ''));
+  if (!typeOk) return { ok: false, message: 'Choose a JPEG, PNG or WebP picture.' };
   if (file.size > LIMITS.maxInputBytes) return { ok: false, message: `This file is ${(file.size / 1048576).toFixed(0)} MB. Please choose a picture under ${LIMITS.maxInputBytes / 1048576} MB.` };
-  const size = readImageSize(new Uint8Array(await file.slice(0, 262144).arrayBuffer()));
+  let size = readImageSize(new Uint8Array(await file.slice(0, 262144).arrayBuffer()));
+  // The header can say "tall" while the phone shows it wide (EXIF rotation), or it may not be readable at all: ask the browser.
+  if (!size || !isPanoramaShape(size.width, size.height)) size = (await decodeSize(file)) || size;
   if (!size) return { ok: false, message: 'Could not read this picture. Try exporting it again as a JPEG.' };
-  if (!isTwoToOne(size.width, size.height)) return { ok: false, message: `${RATIO_MESSAGE} This one is ${size.width} × ${size.height}.` };
+  if (!isPanoramaShape(size.width, size.height)) return { ok: false, message: `${RATIO_MESSAGE} This one is ${size.width} × ${size.height}.` };
   if (size.width < LIMITS.minWidth) return { ok: false, message: `This picture is only ${size.width} pixels wide. Use one at least ${LIMITS.minWidth} wide so the room looks sharp.` };
   return { ok: true, ...size };
 }
@@ -76,7 +89,7 @@ export async function preparePanorama(file, { onProgress = () => {}, signal } = 
   if (!info.ok) throw new Error(info.message);
   if (signal?.aborted) throw aborted();
   const target = fitSize(info.width, info.height);
-  const plan = { full: { ...target, quality: LIMITS.quality, maxBytes: LIMITS.maxBytes }, thumb: LIMITS.thumb };
+  const plan = { full: { ...target, quality: LIMITS.quality, maxBytes: LIMITS.maxBytes }, thumb: { width: LIMITS.thumb.width, height: Math.max(32, Math.round(LIMITS.thumb.width * target.height / target.width)), quality: LIMITS.thumb.quality } };
   const label = { decode: 'Opening the picture', resize: 'Shrinking it', encode: 'Compressing', thumb: 'Making the preview' };
   const step = (s) => onProgress(STEPS[s] ?? 50, label[s] || 'Working');
 

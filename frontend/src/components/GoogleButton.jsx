@@ -44,11 +44,11 @@ export default function GoogleButton({ onCredential, text = 'continue_with', lab
     let dead = false;
     loadGoogle().then((google) => {
       if (dead || !box.current) return;
-      google.accounts.id.initialize({ client_id: CLIENT_ID, callback: (r) => r.credential && cb.current(r.credential) });
+      google.accounts.id.initialize({ client_id: CLIENT_ID, ux_mode: 'popup', auto_select: false, callback: (r) => (r?.credential ? cb.current(r.credential) : setProblem('Google did not return a sign-in token. Please try again.')) });
       box.current.replaceChildren(); // clear any earlier button (no HTML is ever written)
-      google.accounts.id.renderButton(box.current, { type: 'standard', theme: 'outline', size: 'large', shape: 'rectangular', text, logo_alignment: 'center', width: Math.min(400, box.current.clientWidth || 340) });
+      google.accounts.id.renderButton(box.current, { type: 'standard', theme: 'outline', size: 'large', shape: 'rectangular', text, logo_alignment: 'center', width: Math.max(200, Math.min(400, box.current.clientWidth || 340)) });
       setReady(true);
-    }).catch(() => setProblem('Could not load Google sign-in. Check your connection or ad blocker, or sign in with email.'));
+    }).catch((e) => { console.error('Google sign-in setup failed:', e); setProblem('Could not load Google sign-in. Check your connection or ad blocker, or sign in with email.'); });
     return () => { dead = true; };
   }, [text]);
 

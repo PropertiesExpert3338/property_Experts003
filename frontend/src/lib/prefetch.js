@@ -38,3 +38,12 @@ export function warmApi() {
     document.head.appendChild(l);
   } catch { /* nothing to warm up */ }
 }
+
+// Downloads a picture into the browser cache ahead of time (used for 360° rooms). `crossOrigin` must match what the viewer
+// asks for, otherwise the browser cannot reuse the cached copy.
+const warmedImages = new Set();
+export function warmImage(url) {
+  if (!url || warmedImages.has(url)) return;
+  warmedImages.add(url);
+  const img = new Image(); img.crossOrigin = 'anonymous'; img.decoding = 'async'; img.src = url;
+}

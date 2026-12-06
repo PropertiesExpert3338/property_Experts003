@@ -42,7 +42,7 @@ export const PropertyCardSkeleton = () => (
 );
 
 // memo: a card only re-renders when its own property changes, not every time the list around it updates (for example when the next page loads).
-const PropertyCard = memo(function PropertyCard({ p }) {
+const PropertyCard = memo(function PropertyCard({ p, eager = false }) {
   const [saved, setSaved] = useState(false);
   const warm = () => prefetchProperty(p.id);
   const img = p.images[0];
@@ -51,7 +51,7 @@ const PropertyCard = memo(function PropertyCard({ p }) {
     <Box component="article" sx={{ position: 'relative', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: '10px', overflow: 'hidden', contentVisibility: 'auto', containIntrinsicSize: { xs: 'auto 104px', sm: 'auto 430px' }, '&:hover': { borderColor: '#aebbb3' }, '&:hover img': { transform: 'scale(1.03)' } }}>
       <Box component={Link} to={`/property/${p.id}`} onMouseEnter={warm} onFocus={warm} onTouchStart={warm} sx={{ color: 'inherit', textDecoration: 'none', ...rowOnPhone }}>
         <Box sx={{ position: 'relative', aspectRatio: { sm: '4 / 3' }, minHeight: { xs: 98, sm: 0 }, overflow: 'hidden', bgcolor: '#e4e9e5' }}>
-          {img && <Box component="img" src={imgSrc(img, 800)} srcSet={imgSrcSet(img, [240, 480, 800, 1200])} sizes="(min-width:1200px) 380px, (min-width:600px) 45vw, 104px" width="800" height="600" alt={p.title} loading="lazy" decoding="async" sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block', transition: 'transform .4s ease', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />}
+          {img && <Box component="img" src={imgSrc(img, 800)} srcSet={imgSrcSet(img, [240, 480, 800, 1200])} sizes="(min-width:1200px) 380px, (min-width:600px) 45vw, 104px" width="800" height="600" alt={p.title} loading={eager ? 'eager' : 'lazy'} fetchpriority={eager ? 'high' : 'auto'} decoding="async" sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block', transition: 'transform .4s ease', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />}
         </Box>
         <Box sx={{ p: { xs: '8px 10px', sm: 2.5 }, minWidth: 0, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
           <Stack direction="row" justifyContent="space-between" alignItems="baseline" spacing={1}>
