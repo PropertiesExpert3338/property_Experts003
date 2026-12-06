@@ -9,8 +9,10 @@
 const crypto = require('crypto');
 const express = require('express');
 const { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand } = require('@aws-sdk/client-s3');
+const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 const r2 = require('../config/r2');
+const { secret } = require('../config/auth');
 const { presignPut, CACHE_CONTROL } = require('../lib/r2Presign');
 const { isValidPropertyTypePair } = require('../config/propertyTypes');
 const { publicCache } = require('../lib/cache');
@@ -107,15 +109,26 @@ const deleteObjects = async (keys) => {
 // R2 files of a listing's 360° tour rooms. Read it BEFORE deleting the property (the rows go with it), delete the files after.
 const sceneKeys = async (q, propertyId) => (await q.query('SELECT object_key, thumb_key FROM panorama_scenes WHERE property_id=$1', [propertyId])).rows.flatMap((r) => [r.object_key, r.thumb_key]).filter(Boolean);
 
+const panoramaAssetPath = (propertyId, sceneId, part) => `panoramas/assets/${propertyId}/${sceneId}/${part}`;
+const panoramaAssetUrl = (propertyId, sceneId, part) => {
+  const token = jwt.sign({ purpose: 'panorama_asset', propertyId: String(propertyId), sceneId: String(sceneId), part }, secret, { expiresIn: '30m' });
+  return `${panoramaAssetPath(propertyId, sceneId, part)}?token=${encodeURIComponent(token)}`;
+};
+const validPanoramaAssetToken = (token, propertyId, sceneId, part) => {
+  try {
+    const payload = jwt.verify(token, secret, { algorithms: ['HS256'] });
+    return payload.purpose === 'panorama_asset' && payload.propertyId === String(propertyId) && payload.sceneId === String(sceneId) && payload.part === part;
+  } catch { return false; }
+};
+
 // The public 360° tour of a listing: rooms in order, with their arrows. Only what a visitor needs (no sizes, no keys, no owner data).
 // Files live in R2 under content-hash names and are served with `Cache-Control: immutable`, so the browser keeps them.
-const tourUrl = (key) => (key ? `${String(process.env.R2_PUBLIC_URL || '').replace(/\/+$/, '')}/${key}` : null);
 async function loadTour(q, propertyId) {
   const scenes = (await q.query('SELECT id, name, sort_order, is_start, object_key, thumb_key, width, height, initial_yaw FROM panorama_scenes WHERE property_id=$1 ORDER BY sort_order, id', [propertyId])).rows;
   if (!scenes.length) return null; // "no tour" is never cached
   const spots = (await q.query('SELECT id, scene_id, target_scene_id, label, yaw, pitch FROM panorama_hotspots WHERE scene_id = ANY($1::bigint[]) ORDER BY id', [scenes.map((s) => s.id)])).rows;
   return scenes.map((s) => ({
-    id: s.id, name: s.name, sort_order: s.sort_order, is_start: s.is_start, url: tourUrl(s.object_key), thumb_url: tourUrl(s.thumb_key),
+    id: s.id, name: s.name, sort_order: s.sort_order, is_start: s.is_start, url: panoramaAssetPath(propertyId, s.id, 'full'), thumb_url: s.thumb_key ? panoramaAssetPath(propertyId, s.id, 'thumb') : null,
     width: s.width, height: s.height, initial_yaw: s.initial_yaw,
     hotspots: spots.filter((h) => String(h.scene_id) === String(s.id)).map((h) => ({ id: h.id, target_scene_id: h.target_scene_id, label: h.label, yaw: h.yaw, pitch: h.pitch })),
   }));
@@ -281,4 +294,4 @@ async function commitImageUpload(req, res, next, mayUpload) {
   }
 }
 
-module.exports = { IMAGES, JOIN, PUBLIC_COLS, isId, bad, MAX_IMAGE_BYTES, MAX_IMAGES, IMAGE_TYPES, imageBody, text, intOrNull, parseProperty, canonicalCity, FIELDS, parsePlot, savePlot, deleteObjects, sceneKeys, loadTour, handleImageUpload, presignImageUpload, commitImageUpload };
+module.exports = { IMAGES, JOIN, PUBLIC_COLS, isId, bad, MAX_IMAGE_BYTES, MAX_IMAGES, IMAGE_TYPES, imageBody, text, intOrNull, parseProperty, canonicalCity, FIELDS, parsePlot, savePlot, deleteObjects, sceneKeys, panoramaAssetPath, panoramaAssetUrl, validPanoramaAssetToken, loadTour, handleImageUpload, presignImageUpload, commitImageUpload };

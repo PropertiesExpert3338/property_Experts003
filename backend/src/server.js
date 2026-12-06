@@ -27,6 +27,7 @@ if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1); // Render 
 const allowedOrigins = new Set([
   'https://property-experts003-eyhn.vercel.app',
   'http://localhost:5173',
+  'http://127.0.0.1:5173',
   ...(process.env.FRONTEND_URL || '').split(',').map((x) => x.trim().replace(/\/+$/, '')).filter(Boolean),
 ]);
 app.use(cors({

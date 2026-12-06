@@ -4,7 +4,7 @@
  * redistribution, sublicensing or commercial use without written permission is
  * prohibited. See the LICENSE file in the project root.
  */
-import { api, cachedGet } from './api';
+import { api, apiAssetUrl, cachedGet } from './api';
 
 // Page chunks that are very likely to be opened next. Calling these early downloads the file in the background;
 // the router's lazy() then finds it already loaded, so the page opens instantly.
@@ -45,5 +45,5 @@ const warmedImages = new Set();
 export function warmImage(url) {
   if (!url || warmedImages.has(url)) return;
   warmedImages.add(url);
-  const img = new Image(); img.crossOrigin = 'anonymous'; img.decoding = 'async'; img.src = url;
+  const img = new Image(); img.crossOrigin = 'anonymous'; img.decoding = 'async'; img.src = apiAssetUrl(url);
 }

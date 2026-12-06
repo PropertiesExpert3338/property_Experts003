@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Chip, CircularProgress, Stack } from '@mui/material';
 import 'pannellum/build/pannellum.css';
 import { warmImage, whenIdle } from '../../lib/prefetch';
+import { apiAssetUrl } from '../../lib/api';
 import { panoramaView } from '../../lib/panoramaFov';
 
 const sid = (id) => String(id);
@@ -46,7 +47,7 @@ export default function TourViewer({ scenes, sceneId, onSceneChange, picking = f
       const config = {
         default: { firstScene: sid(wantRef.current), sceneFadeDuration: 800, autoLoad: true, showControls: true, showFullscreenCtrl: true, hfov: view ? view.hfov : 100, minHfov: 50, maxHfov: 120, compass: false, orientationOnByDefault: false },
         scenes: Object.fromEntries(ordered.map((s) => [sid(s.id), {
-          type: 'equirectangular', ...partial(s), panorama: s.url, preview: s.thumb_url || undefined, title: s.name, yaw: view && sid(s.id) === view.scene ? view.yaw : s.initial_yaw || 0, pitch: view && sid(s.id) === view.scene ? view.pitch : 0,
+          type: 'equirectangular', ...partial(s), panorama: apiAssetUrl(s.url), preview: apiAssetUrl(s.thumb_url) || undefined, title: s.name, yaw: view && sid(s.id) === view.scene ? view.yaw : s.initial_yaw || 0, pitch: view && sid(s.id) === view.scene ? view.pitch : 0,
           hotSpots: (s.hotspots || []).filter((h) => ids.has(sid(h.target_scene_id))).map((h) => ({ id: sid(h.id), pitch: h.pitch, yaw: h.yaw, type: 'scene', text: h.label, sceneId: sid(h.target_scene_id) })),
         }])),
       };

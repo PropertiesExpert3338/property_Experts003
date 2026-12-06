@@ -11,7 +11,7 @@ const db = require('../config/db');
 const { requirePerm, requireAnyPerm, requireAdmin, optionalAuth } = require('../middleware/auth');
 const { can } = require('../config/permissions');
 const { publicCache } = require('../lib/cache');
-const { IMAGES, JOIN, PUBLIC_COLS, isId, bad, imageBody, parseProperty, canonicalCity, FIELDS, parsePlot, savePlot, deleteObjects, sceneKeys, loadTour, handleImageUpload, presignImageUpload, commitImageUpload } = require('../services/propertyShared');
+const { IMAGES, JOIN, PUBLIC_COLS, isId, bad, imageBody, parseProperty, canonicalCity, FIELDS, parsePlot, savePlot, deleteObjects, sceneKeys, panoramaAssetUrl, loadTour, handleImageUpload, presignImageUpload, commitImageUpload } = require('../services/propertyShared');
 
 const imageUploadLimiter = rateLimit({
   windowMs: 10 * 60 * 1000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false,
@@ -181,7 +181,12 @@ router.get('/:id/tour', optionalAuth, async (req, res, next) => {
     const scenes = await publicCache.wrap(`tour:${req.params.id}`, () => loadTour(db, req.params.id));
     if (!scenes) return res.status(404).json({ error: 'This listing has no 360° tour' });
     if (row._status === 'published') revalidate(res); else res.set('Cache-Control', 'private, no-store');
-    res.json({ scenes });
+    const visibleScenes = row._status === 'published' ? scenes : scenes.map((s) => ({
+      ...s,
+      url: panoramaAssetUrl(req.params.id, s.id, 'full'),
+      thumb_url: s.thumb_url ? panoramaAssetUrl(req.params.id, s.id, 'thumb') : null,
+    }));
+    res.json({ scenes: visibleScenes });
   } catch (e) { next(e); }
 });
 

@@ -36,9 +36,9 @@ The property form accepts up to 12 images per listing. Photos up to 20 MB are re
 ## Client listings and 360° tours
 
 - `routes/listings.js` (`/api/listings`): signed-in people create, read, edit and delete only their own listings; anything else answers 404. Owner details live in `listing_owners`, never in `properties`.
-- `routes/panoramas.js` (`/api/panoramas`): rooms and arrows of a tour. The browser prepares each panorama, sends it through the API, and `/commit` verifies the R2 object before saving. Panorama uploads are limited to 4 MB to fit the Vercel request-body limit.
+- `routes/panoramas.js` (`/api/panoramas`): rooms and arrows of a tour. The browser prepares each panorama, sends it through the API, and `/commit` verifies the R2 object before saving. Panorama uploads are limited to 4 MB to fit the Vercel request-body limit; viewer images are streamed through the API so WebGL does not depend on R2 CORS.
 - `GET /api/properties/:id/tour` (public, cached): rooms and arrows of a visible listing. `GET /api/crm/client-listings/:propertyId`: owner details and leads, administrators only, every view is written to `crm_audit_log`.
-- Migrations: `014_client_listings.sql`, `015_panoramas.sql`. Settings: `LISTING_AUTO_PUBLISH`, `MAX_LISTINGS_PER_USER`, `LISTING_SUBMIT_GAP_SECONDS`, `MAX_PANORAMA_SCENES`; R2 CORS rule in the root README.
+- Migrations: `014_client_listings.sql`, `015_panoramas.sql`. Settings: `LISTING_AUTO_PUBLISH`, `MAX_LISTINGS_PER_USER`, `LISTING_SUBMIT_GAP_SECONDS`, `MAX_PANORAMA_SCENES`; API CORS must allow the deployed frontend origin.
 - Scripts: `npm run explain` (query plans of the public pages), tests: `test:listings`, `test:images`, `test:panoramas`, `test:security`.
 
 ---

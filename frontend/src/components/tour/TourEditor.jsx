@@ -17,7 +17,7 @@ import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
 import AddLocationAltOutlined from '@mui/icons-material/AddLocationAltOutlined';
 import StarRounded from '@mui/icons-material/StarRounded';
 import StarBorderRounded from '@mui/icons-material/StarBorderRounded';
-import { api, errMsg, clearApiCache } from '../../lib/api';
+import { api, apiAssetUrl, errMsg, clearApiCache } from '../../lib/api';
 import { preparePanorama } from '../../lib/panoramaPrep';
 import { useToast } from '../../context/ToastContext';
 import ConfirmDialog from '../ConfirmDialog';
@@ -215,7 +215,7 @@ export default function TourEditor({ propertyId }) {
               {ordered.map((s, i) => (
                 <Stack key={s.id} direction="row" spacing={1.5} alignItems="center" onClick={() => setSelected(s.id)}
                   sx={{ p: 1, border: '1px solid', borderColor: s.id === selected ? 'primary.main' : 'divider', borderRadius: '10px', cursor: 'pointer', bgcolor: s.id === selected ? 'action.hover' : 'transparent' }}>
-                  <Box component="img" src={s.thumb_url || s.url} alt="" loading="lazy" sx={{ width: 84, height: 42, objectFit: 'cover', borderRadius: 1, flexShrink: 0, bgcolor: '#e2e8f0' }} />
+                  <Box component="img" src={apiAssetUrl(s.thumb_url || s.url)} alt="" loading="lazy" sx={{ width: 84, height: 42, objectFit: 'cover', borderRadius: 1, flexShrink: 0, bgcolor: '#e2e8f0' }} />
                   <TextField key={`${s.id}-${s.name}`} size="small" defaultValue={s.name} variant="standard" onClick={(e) => e.stopPropagation()} onBlur={(e) => rename(s, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } }} inputProps={{ maxLength: 60, 'aria-label': `Name of room ${i + 1}` }} sx={{ flex: 1, minWidth: 0 }} disabled={busy} />
                   <Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'none', sm: 'block' } }}>{s.hotspots.length} {s.hotspots.length === 1 ? 'arrow' : 'arrows'}</Typography>
                   <Tooltip title={s.is_start ? 'This is where the tour begins' : 'Make this the start room'}>

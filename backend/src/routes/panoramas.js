@@ -17,12 +17,12 @@ const { HeadObjectCommand, GetObjectCommand, PutObjectCommand } = require('@aws-
 const router = express.Router();
 const db = require('../config/db');
 const r2 = require('../config/r2');
-const { requireAuth } = require('../middleware/auth');
+const { optionalAuth, requireAuth } = require('../middleware/auth');
 const { can } = require('../config/permissions');
 const { publicCache } = require('../lib/cache');
 const { presignPut, CACHE_CONTROL } = require('../lib/r2Presign');
 const { imageInfo } = require('../lib/imageSize');
-const { isId, bad, text, deleteObjects } = require('../services/propertyShared');
+const { isId, bad, text, deleteObjects, panoramaAssetUrl, validPanoramaAssetToken } = require('../services/propertyShared');
 
 const MAX_SCENES = Math.max(Number(process.env.MAX_PANORAMA_SCENES) || 8, 1);
 const MAX_BYTES = 4 * 1024 * 1024;          // keep each API body below Vercel's request-size ceiling
@@ -39,7 +39,6 @@ const panoramaBody = (req, res, next) => panoramaBodyParser(req, res, (error) =>
 });
 const notFound = (res) => res.status(404).json({ error: 'Property not found' });
 const configured = () => Boolean(r2 && process.env.R2_BUCKET_NAME && process.env.R2_PUBLIC_URL && process.env.R2_ACCOUNT_ID);
-const urlOf = (key) => (key ? `${String(process.env.R2_PUBLIC_URL || '').replace(/\/+$/, '')}/${key}` : null);
 const keyRe = (propertyId) => new RegExp(`^panoramas/${propertyId}/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(-thumb)?\\.(webp|jpg)$`);
 
 const limiter = rateLimit({
@@ -58,9 +57,52 @@ async function editable(user, propertyId, q = db) {
 }
 
 const shape = (s, hotspots = []) => ({
-  id: s.id, name: s.name, sort_order: s.sort_order, is_start: s.is_start, url: urlOf(s.object_key), thumb_url: urlOf(s.thumb_key),
+  id: s.id, name: s.name, sort_order: s.sort_order, is_start: s.is_start, url: panoramaAssetUrl(s.property_id, s.id, 'full'), thumb_url: s.thumb_key ? panoramaAssetUrl(s.property_id, s.id, 'thumb') : null,
   width: s.width, height: s.height, size_bytes: Number(s.size_bytes), initial_yaw: s.initial_yaw,
   hotspots: hotspots.map((h) => ({ id: h.id, target_scene_id: h.target_scene_id, label: h.label, yaw: h.yaw, pitch: h.pitch })),
+});
+
+router.get('/assets/:propertyId/:sceneId/:part', optionalAuth, async (req, res, next) => {
+  try {
+    const { propertyId, sceneId, part } = req.params;
+    if (!isId(propertyId) || !isId(sceneId) || !['full', 'thumb'].includes(part)) return res.sendStatus(404);
+    const scene = (await db.query(
+      `SELECT ps.object_key, ps.thumb_key, p.listing_status, p.created_by
+       FROM panorama_scenes ps JOIN properties p ON p.id=ps.property_id
+       WHERE ps.property_id=$1 AND ps.id=$2`,
+      [propertyId, sceneId]
+    )).rows[0];
+    if (!scene) return res.sendStatus(404);
+    const visible = scene.listing_status === 'published' || (req.user && (
+      String(scene.created_by) === String(req.user.id) || can(req.user, 'properties', 'view')
+    ));
+    if (!visible && !validPanoramaAssetToken(req.query.token, propertyId, sceneId, part)) return res.sendStatus(404);
+
+    const key = part === 'full' ? scene.object_key : scene.thumb_key;
+    const match = typeof key === 'string' ? keyRe(propertyId).exec(key) : null;
+    if (!match || (part === 'thumb' ? !match[2] : !!match[2])) return res.sendStatus(404);
+    if (!r2 || !process.env.R2_BUCKET_NAME) return res.status(503).json({ error: 'Panorama images are not available right now.' });
+
+    let object;
+    try {
+      object = await r2.send(new GetObjectCommand({ Bucket: process.env.R2_BUCKET_NAME, Key: key }));
+    } catch (e) {
+      if (e?.$metadata?.httpStatusCode === 404 || e?.name === 'NotFound' || e?.name === 'NoSuchKey') return res.sendStatus(404);
+      return next(e);
+    }
+    if (!object.Body || typeof object.Body.pipe !== 'function') return res.status(502).json({ error: 'Panorama image could not be read.' });
+
+    res.set({
+      'Content-Type': TYPE_OF[match[3]],
+      'Cache-Control': scene.listing_status === 'published' ? CACHE_CONTROL : 'private, no-store',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    if (Number.isSafeInteger(object.ContentLength) && object.ContentLength >= 0) res.set('Content-Length', String(object.ContentLength));
+    if (object.ETag) res.set('ETag', object.ETag);
+    object.Body.on('error', (e) => { if (res.headersSent) res.destroy(e); else next(e); });
+    object.Body.pipe(res);
+  } catch (e) { next(e); }
 });
 
 router.get('/property/:propertyId', requireAuth, async (req, res, next) => {

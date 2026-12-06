@@ -155,22 +155,9 @@ Signed-in visitors (Google or email) can list their own property from **List you
 | `GOOGLE_CLIENT_ID` (backend) and `VITE_GOOGLE_CLIENT_ID` (frontend) | empty | Needed for the "Continue with Google" button in the sign-in pop-up |
 | `R2_*` | empty | Photos and panorama pictures are stored in R2; the upload page needs them (see the R2 section above) |
 
-### R2 CORS rule (required for viewing 360° tours)
+### Panorama image delivery
 
-Photo and panorama uploads go through the API, so they do not depend on R2 `PUT` CORS. The panorama viewer loads images from R2 and needs `GET` access from the exact frontend origins. In Cloudflare: R2 → your bucket → Settings → CORS policy:
-
-```json
-[
-  {
-    "AllowedOrigins": ["https://YOUR-FRONTEND-DOMAIN", "http://localhost:5173"],
-    "AllowedMethods": ["GET", "HEAD"],
-    "AllowedHeaders": ["Content-Type", "Cache-Control"],
-    "MaxAgeSeconds": 3600
-  }
-]
-```
-
-Use the exact origin (no trailing slash, no `*`). Without `GET`, the panorama viewer cannot draw the picture. If the bucket is served through a custom domain, the rule must be applied to that bucket, and `R2_PUBLIC_URL` must be that domain.
+Panorama uploads and viewer image reads go through the API. This lets the 360° WebGL viewer load images without an R2 bucket CORS policy. Keep the API CORS allowlist configured for the exact frontend origins; do not expose an arbitrary R2 object proxy.
 
 ### Rollout: migrations first, on a branch
 
@@ -178,7 +165,7 @@ Use the exact origin (no trailing slash, no `*`). Without `GET`, the panorama vi
 2. `cd backend && npm run migrate` runs `014_client_listings.sql`, `015_panoramas.sql` and `016_price_lakh.sql` (a stored price number that makes budget filters and price sorting fast; the public listing queries need it, so run migrations before deploying the new backend). Run it a second time: it must finish with no error (all are safe to repeat).
 3. Check that existing listings are untouched: `SELECT listing_source, listing_status, COUNT(*) FROM properties GROUP BY 1,2;` should show only `admin | published`.
 4. Run the tests against the branch. Start the API with `AUTH_RATE_LIMIT=1000 API_RATE_LIMIT=100000 LISTING_SUBMIT_GAP_SECONDS=1`, and give **each** suite a fresh database (the tests create users, enquiries and listings, and the second suite is confused by the first one's data) (see `SECURITY.md`, section 7): `npm run test:listings`, `npm run test:panoramas`, `npm run test:security`. Use a throwaway database for these, not production data.
-5. Put the R2 variables and the CORS rule in place, deploy the backend (Render), then the frontend (Vercel).
+5. Put the R2 variables in place, deploy the backend (Render), then the frontend (Vercel).
 6. Point `DATABASE_URL` in Render at production and run `npm run migrate` there once. Delete the Neon branch when you are done.
 7. Smoke test on the live site: sign in with Google, list a property with a photo, a plot and two rooms with an arrow between them, open it on the public page, then unpublish and delete it from the admin and My listings pages.
 
@@ -194,7 +181,6 @@ The demo catalogue contains 8 illustrative property listings and 24 distinct ind
 - Keep `.env` out of Git; use secret environment variables.
 - Authentication and admin-only writes are in place; review `JWT_SECRET` and the admin password before launch.
 - Add server-side upload validation, MIME sniffing, per-user quotas and rate limits. (Done for client listings and panoramas: type, size and real pixel-size checks, per-user limits and rate limits; see "List your property and 360° tours".)
-- Set the R2 CORS rule (GET and HEAD from your frontend origin) before enabling 360° tours.
 - Decide `LISTING_AUTO_PUBLISH` (`true` = live at once, `false` = admin approval first).
 - Use private buckets and signed URLs for non-public documents.
 - Add backups and database migration discipline.

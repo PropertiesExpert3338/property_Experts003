@@ -10,6 +10,7 @@ process.env.JWT_SECRET = 'x'.repeat(40);
 process.env.R2_ACCOUNT_ID = 'acc'; process.env.R2_ACCESS_KEY_ID = 'AKID'; process.env.R2_SECRET_ACCESS_KEY = 'secret';
 process.env.R2_BUCKET_NAME = 'bkt'; process.env.R2_PUBLIC_URL = 'https://media.example.com'; process.env.MAX_PANORAMA_SCENES = '2';
 const Module = require('module'); const path = require('path');
+const { Readable } = require('stream');
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => { cond ? pass++ : fail++; console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${cond ? '' : '  -> ' + extra}`); };
 const src = (p) => path.join(__dirname, '../src', p);
@@ -39,13 +40,18 @@ let deps = true; try { require('express'); require('jsonwebtoken'); require('exp
 if (!deps) { console.log('SKIP  route tests (run npm install in backend/ first)'); console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0); }
 const jwt = require('jsonwebtoken');
 const U = { 1: { id: 1, role: 'user' }, 2: { id: 2, role: 'user' }, 3: { id: 3, role: 'admin' }, 4: { id: 4, role: 'staff', permissions: {} } };
-const props = { 10: { id: 10, created_by: 1, listing_source: 'client' }, 11: { id: 11, created_by: null, listing_source: 'admin' } };
+const props = { 10: { id: 10, created_by: 1, listing_source: 'client', listing_status: 'published' }, 11: { id: 11, created_by: null, listing_source: 'admin', listing_status: 'published' } };
 let scenes = []; let spots = []; let nextId = 1; let nextSpot = 1; const objects = {}; const deleted = [];
 const fake = async (sql, params) => {
   params = params || sql.values || []; // the auth middleware sends { text, values } as one object
   const s = String(sql.text || sql);
   if (s.includes('FROM users WHERE id')) { const u = U[params[0]]; return { rows: u ? [{ ...u, active: true, permissions: u.permissions || {} }] : [] }; }
   if (s.startsWith('SELECT id, created_by, listing_source FROM properties')) return { rows: props[params[0]] ? [props[params[0]]] : [] };
+  if (s.includes('FROM panorama_scenes ps JOIN properties p')) {
+    const scene = scenes.find((x) => String(x.id) === String(params[1]) && String(x.property_id) === String(params[0]));
+    const property = props[params[0]];
+    return { rows: scene && property ? [{ object_key: scene.object_key, thumb_key: scene.thumb_key, listing_status: property.listing_status, created_by: property.created_by }] : [] };
+  }
   if (s.startsWith('SELECT COUNT(*) AS n FROM panorama_scenes')) return { rows: [{ n: scenes.filter((x) => String(x.property_id) === String(params[0])).length }] };
   if (s.includes('COUNT(*)::int AS n, COALESCE(MAX(sort_order)')) { const m = scenes.filter((x) => String(x.property_id) === String(params[0])); return { rows: [{ n: m.length, next: m.length ? Math.max(...m.map((x) => x.sort_order)) + 1 : 0 }] }; }
   if (s.startsWith('INSERT INTO panorama_scenes')) {
@@ -78,7 +84,12 @@ const fakeR2 = { async send(cmd) {
   const n = cmd.constructor.name, k = cmd.input.Key;
   if (n === 'PutObjectCommand') { objects[k] = { body: Buffer.from(cmd.input.Body), type: cmd.input.ContentType }; return {}; }
   if (n === 'HeadObjectCommand') { const o = objects[k]; if (!o) { const e = new Error('nf'); e.name = 'NotFound'; throw e; } return { ContentLength: o.body.length, ContentType: o.type, CacheControl: 'public, max-age=31536000, immutable' }; }
-  if (n === 'GetObjectCommand') return { Body: { transformToByteArray: async () => new Uint8Array(objects[k].body.subarray(0, 262144)) } };
+  if (n === 'GetObjectCommand') {
+    const bytes = Buffer.from(cmd.input.Range ? objects[k].body.subarray(0, 262144) : objects[k].body);
+    const body = Readable.from([bytes]);
+    body.transformToByteArray = async () => new Uint8Array(bytes);
+    return { Body: body, ContentLength: bytes.length, ContentType: objects[k].type, ETag: '"test-etag"' };
+  }
   if (n === 'DeleteObjectCommand') { deleted.push(k); delete objects[k]; return {}; }
   throw new Error('unexpected ' + n);
 } };
@@ -91,6 +102,7 @@ Module._load = function (req, parent, ...r) {
 };
 const express = require('express');
 const app = express(); app.use(express.json()); app.use('/api/panoramas', require(src('routes/panoramas')));
+const { loadTour } = require(src('services/propertyShared'));
 const { secret } = require(src('config/auth'));
 const tok = (id) => jwt.sign({ sub: String(id) }, secret, { expiresIn: '1h', algorithm: 'HS256' });
 
@@ -133,7 +145,24 @@ const tok = (id) => jwt.sign({ sub: String(id) }, secret, { expiresIn: '1h', alg
   ok('a thumb with a different upload id is refused', (await commit({ thumb_key: thumb.key.replace(/[0-9a-f]{8}-/, '00000000-') })).s === 400);
   ok('room name is required', (await commit({ name: '  ' })).s === 400);
   const c1 = await commit();
-  ok('owner commits: room saved as the start room, with the real size from R2', c1.s === 201 && c1.j.scene.is_start === true && c1.j.scene.width === 4096 && c1.j.scene.height === 2048 && c1.j.scene.url === `https://media.example.com/${full.key}`, JSON.stringify(c1.j));
+  ok('owner commits: room saved as the start room, with the real size from R2', c1.s === 201 && c1.j.scene.is_start === true && c1.j.scene.width === 4096 && c1.j.scene.height === 2048 && c1.j.scene.url.startsWith(`panoramas/assets/10/${c1.j.scene.id}/full?token=`), JSON.stringify(c1.j));
+  const savedScene = scenes.find((s) => String(s.id) === String(c1.j.scene.id));
+  const publicTour = await loadTour({ query: async (sql) => String(sql).startsWith('SELECT id, name, sort_order, is_start, object_key')
+    ? { rows: [savedScene] } : { rows: [] } }, 10);
+  ok('public tour data uses API image URLs without private preview tokens', publicTour[0]?.url === `panoramas/assets/10/${savedScene.id}/full` && publicTour[0]?.thumb_url === `panoramas/assets/10/${savedScene.id}/thumb`);
+  const assetUrl = `${base}/assets/10/${c1.j.scene.id}`;
+  const publicAsset = await fetch(`${assetUrl}/full`);
+  const publicBytes = Buffer.from(await publicAsset.arrayBuffer());
+  ok('public panorama images stream through the API with CORS-compatible headers', publicAsset.status === 200 && publicAsset.headers.get('content-type') === 'image/webp' && publicAsset.headers.get('cross-origin-resource-policy') === 'cross-origin' && publicAsset.headers.get('cache-control')?.includes('immutable') && publicBytes.equals(objects[full.key].body), `${publicAsset.status} ${publicAsset.headers.get('content-type')}`);
+  const thumbAsset = await fetch(`${assetUrl}/thumb`);
+  ok('public room thumbnails use the same API image route', thumbAsset.status === 200 && thumbAsset.headers.get('content-type') === 'image/webp' && Buffer.from(await thumbAsset.arrayBuffer()).equals(objects[thumb.key].body));
+  props[10].listing_status = 'pending';
+  const hiddenAsset = await fetch(`${assetUrl}/full`);
+  const ownerAsset = await fetch(`${assetUrl}/full`, { headers: { Authorization: `Bearer ${tok(1)}` } });
+  const signedUrl = new URL(c1.j.scene.url, 'http://127.0.0.1').searchParams.get('token');
+  const signedAsset = await fetch(`${assetUrl}/full?token=${encodeURIComponent(signedUrl)}`);
+  ok('hidden panorama assets are private but remain visible to the owner and signed preview URLs', hiddenAsset.status === 404 && ownerAsset.status === 200 && signedAsset.status === 200, `${hiddenAsset.status}/${ownerAsset.status}/${signedAsset.status}`);
+  props[10].listing_status = 'published';
   ok('the same upload cannot be saved twice', (await commit()).s === 400);
   ok('list: owner sees the room, other user 404', (await call('GET', '/property/10', tok(1))).j?.data?.length === 1 && (await call('GET', '/property/10', tok(2))).s === 404);
 

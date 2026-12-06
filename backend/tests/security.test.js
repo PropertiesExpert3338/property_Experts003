@@ -105,6 +105,8 @@ async function accessControl() {
   ok('helmet headers present', !!h.headers.get('x-content-type-options') && !h.headers.get('x-powered-by') === true, [...h.headers.keys()].join(','));
   const cors = await fetch(B + '/properties', { headers: { Origin: 'https://evil.example' } });
   ok('CORS does not allow a foreign origin', cors.headers.get('access-control-allow-origin') !== 'https://evil.example' && cors.headers.get('access-control-allow-origin') !== '*', cors.headers.get('access-control-allow-origin'));
+  const loopback = await fetch(B + '/health', { headers: { Origin: 'http://127.0.0.1:5173' } });
+  ok('CORS allows the Vite loopback origin for local testing', loopback.headers.get('access-control-allow-origin') === 'http://127.0.0.1:5173', loopback.headers.get('access-control-allow-origin'));
 
   // --- 9. enquiry rules
   ok('property enquiry needs sign-in', (await call('POST', '/enquiries', { body: { source: 'enquiry', name: 'x', phone: '9876543210', propertyId: 1 } })).s === 401);
