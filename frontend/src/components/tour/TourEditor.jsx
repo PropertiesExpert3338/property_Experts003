@@ -103,6 +103,7 @@ export default function TourEditor({ propertyId }) {
     try {
       const prepared = j.prepared || await preparePanorama(j.file, { signal: ctl.signal, onProgress: (p, l) => set(Math.round(p * 0.5), l) });
       setJob((cur) => cur && { ...cur, prepared });
+<<<<<<< HEAD
       // Mobile connections drop now and then. Wait it out and try again by itself (up to 5 times, fresh upload link each time)
       // so the person only sees an error if the connection stays broken.
       let upload, lastErr;
@@ -126,6 +127,18 @@ export default function TourEditor({ propertyId }) {
         }
       }
       if (!upload) throw lastErr || new Error('The upload could not be completed.');
+=======
+      set(52, 'Getting an upload link');
+      const { data: { upload } } = await api.post('/panoramas/presign', {
+        property_id: propertyId, content_type: prepared.full.type, size_bytes: prepared.full.size,
+        thumb_content_type: prepared.thumb.type, thumb_size_bytes: prepared.thumb.size,
+      });
+      // The small preview goes up at the same time as the big picture instead of after it.
+      await Promise.all([
+        putFile(upload.full.url, upload.full.headers, prepared.full, (f) => set(52 + Math.round(f * 40), 'Uploading the picture')),
+        putFile(upload.thumb.url, upload.thumb.headers, prepared.thumb, () => {}),
+      ]);
+>>>>>>> 39a8e994608b66329abbacafeb5aeb5320be2426
       set(95, 'Saving the room');
       const { data } = await api.post('/panoramas/commit', { property_id: propertyId, name: j.name, key: upload.full.key, thumb_key: upload.thumb.key });
       setScenes((cur) => [...cur, data.scene]);
