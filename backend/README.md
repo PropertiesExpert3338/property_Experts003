@@ -31,12 +31,12 @@ Administrators add staff under **Admin → Staff & permissions** (name, email, p
 
 ## Property image uploads
 
-The property form accepts up to 12 images per listing. Photos up to 20 MB are resized and compressed on the device before upload (the resulting upload must be 4 MB or smaller); up to two photos are sent directly from the browser to R2 using short-lived signed URLs, then verified and registered by the API. Staff need the Properties **Create** permission to upload photos to listings they create, or **Edit** permission to upload to other listings; administrators can upload to any listing. Uploads require Cloudflare R2 configuration (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, and `R2_PUBLIC_URL`), an R2 CORS rule allowing `PUT` from the frontend origin, and migration `013_property_creator.sql`.
+The property form accepts up to 12 images per listing. Photos up to 20 MB are resized and compressed on the device before upload (the resulting upload must be 4 MB or smaller); the API validates and sends each photo to R2. Staff need the Properties **Create** permission to upload photos to listings they create, or **Edit** permission to upload to other listings; administrators can upload to any listing. Uploads require Cloudflare R2 configuration (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, and `R2_PUBLIC_URL`) and migration `013_property_creator.sql`.
 
 ## Client listings and 360° tours
 
 - `routes/listings.js` (`/api/listings`): signed-in people create, read, edit and delete only their own listings; anything else answers 404. Owner details live in `listing_owners`, never in `properties`.
-- `routes/panoramas.js` (`/api/panoramas`): rooms and arrows of a tour. Pictures go browser → R2 with a presigned link (`/presign`), then `/commit` checks what arrived. Nothing is resized or stored on this server.
+- `routes/panoramas.js` (`/api/panoramas`): rooms and arrows of a tour. The browser prepares each panorama, sends it through the API, and `/commit` verifies the R2 object before saving. Panorama uploads are limited to 4 MB to fit the Vercel request-body limit.
 - `GET /api/properties/:id/tour` (public, cached): rooms and arrows of a visible listing. `GET /api/crm/client-listings/:propertyId`: owner details and leads, administrators only, every view is written to `crm_audit_log`.
 - Migrations: `014_client_listings.sql`, `015_panoramas.sql`. Settings: `LISTING_AUTO_PUBLISH`, `MAX_LISTINGS_PER_USER`, `LISTING_SUBMIT_GAP_SECONDS`, `MAX_PANORAMA_SCENES`; R2 CORS rule in the root README.
 - Scripts: `npm run explain` (query plans of the public pages), tests: `test:listings`, `test:images`, `test:panoramas`, `test:security`.

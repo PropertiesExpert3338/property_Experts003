@@ -235,7 +235,7 @@ const mayUploadPropertyImage = (req) => (p) => {
 
 router.post('/:id/images/presign', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), imageUploadLimiter, (req, res, next) => presignImageUpload(req, res, next, mayUploadPropertyImage(req)));
 router.post('/:id/images/commit', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), imageUploadLimiter, (req, res, next) => commitImageUpload(req, res, next, mayUploadPropertyImage(req)));
-router.post('/:id/images', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), imageBody, (req, res, next) => handleImageUpload(req, res, next, mayUploadPropertyImage(req)));
+router.post('/:id/images', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), imageUploadLimiter, imageBody, (req, res, next) => handleImageUpload(req, res, next, mayUploadPropertyImage(req)));
 
 router.put('/:id', requirePerm('properties', 'edit'), async (req, res, next) => {
   if (!isId(req.params.id)) return res.status(404).json({ error: 'Property not found' });

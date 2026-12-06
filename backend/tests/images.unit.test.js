@@ -35,6 +35,10 @@ const query = async (sql, params = []) => {
   if (text.startsWith('SELECT COUNT(*)::int AS n FROM media_files')) {
     return { rows: [{ n: images.filter((i) => String(i.property_id) === String(params[0])).length }] };
   }
+  if (text.startsWith('SELECT COUNT(*)::int AS n, COALESCE(MAX(sort_order)+1,0) AS next FROM media_files')) {
+    const current = images.filter((i) => String(i.property_id) === String(params[0]));
+    return { rows: [{ n: current.length, next: current.length ? Math.max(...current.map((i) => i.sort_order)) + 1 : 0 }] };
+  }
   if (text.startsWith('SELECT COALESCE(MAX(sort_order)+1,0) AS n FROM media_files')) {
     const current = images.filter((i) => String(i.property_id) === String(params[0]));
     return { rows: [{ n: current.length ? Math.max(...current.map((i) => i.sort_order)) + 1 : 0 }] };
@@ -61,6 +65,8 @@ const fakeR2 = { async send(command) {
     }
     case 'DeleteObjectCommand':
       deleted.push(Key); objects.delete(Key); return {};
+    case 'PutObjectCommand':
+      objects.set(Key, { bytes: Buffer.from(command.input.Body), type: command.input.ContentType }); return {};
     default: throw new Error(`Unexpected R2 command ${command.constructor.name}`);
   }
 } };
@@ -73,13 +79,13 @@ Module._load = function (request, parent, ...args) {
   return originalLoad.call(this, request, parent, ...args);
 };
 
-const { commitImageUpload, presignImageUpload } = require(src('services/propertyShared'));
+const { commitImageUpload, handleImageUpload, presignImageUpload } = require(src('services/propertyShared'));
 let passed = 0, failed = 0;
 const ok = (name, condition, detail = '') => {
   condition ? passed++ : failed++;
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${name}${condition ? '' : ` -> ${detail}`}`);
 };
-const invoke = async (handler, id, body, mayUpload) => {
+const invoke = async (handler, id, body, mayUpload, extra = {}) => {
   const res = {
     statusCode: 200, body: null,
     status(code) { this.statusCode = code; return this; },
@@ -87,7 +93,7 @@ const invoke = async (handler, id, body, mayUpload) => {
     json(value) { this.body = value; return this; },
   };
   let error;
-  await handler({ params: { id }, body }, res, (e) => { error = e; }, mayUpload);
+  await handler({ params: { id }, body, ...extra }, res, (e) => { error = e; }, mayUpload);
   if (error) throw error;
   return res;
 };
@@ -113,6 +119,9 @@ const mayClientUpload = (p) => (p.listing_source === 'client' && String(p.create
   objects.set(invalidUpload.body.upload.key, { bytes: Buffer.from('<bad'), type: 'image/webp' });
   const invalid = await invoke(commitImageUpload, '10', { key: invalidUpload.body.upload.key }, mayClientUpload);
   ok('bad image bytes are rejected and removed from R2', invalid.statusCode === 400 && deleted.includes(invalidUpload.body.upload.key) && !objects.has(invalidUpload.body.upload.key));
+
+  const proxied = await invoke(handleImageUpload, '10', jpeg, mayClientUpload, { headers: { 'content-type': 'image/jpeg' } });
+  ok('API image upload stores and registers a photo without browser-to-R2 CORS', proxied.statusCode === 201 && proxied.body?.image?.url?.startsWith('https://images.example.test/properties/10/') && images.length === 2);
 
   const pending = await invoke(presignImageUpload, '10', { content_type: 'image/jpeg', size_bytes: jpeg.length }, mayClientUpload);
   objects.set(pending.body.upload.key, { bytes: jpeg, type: 'image/jpeg' });

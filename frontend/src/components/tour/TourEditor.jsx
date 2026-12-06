@@ -28,43 +28,6 @@ const SUGGESTIONS = ['Living room', 'Kitchen', 'Bedroom 1', 'Bedroom 2', 'Bathro
 const BAD_PHOTO = /wide panorama|Choose a JPEG|Could not read|only \d+ pixels|MB\. Please choose/;
 const noEnter = (fn) => (e) => { if (e.key === 'Enter') { e.preventDefault(); fn?.(); } }; // this editor can sit inside a form: Enter must not submit it
 
-// PUT with real upload progress (fetch cannot report it). Resolves on 2xx. Rejects with { sent } = whether any bytes left the phone.
-function putOnce(url, headers, blob, onProgress) {
-  return new Promise((resolve, reject) => {
-    let sent = false;
-    const x = new XMLHttpRequest();
-    x.open('PUT', url);
-    x.timeout = 120000;
-    Object.entries(headers).forEach(([k, v]) => x.setRequestHeader(k, v));
-    x.upload.onprogress = (e) => { if (e.loaded > 0) sent = true; if (e.lengthComputable) onProgress(e.loaded / e.total); };
-    x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(Object.assign(new Error(`The upload was refused by the storage service (${x.status}).`), { status: x.status, sent })));
-    x.onerror = x.ontimeout = () => reject(Object.assign(new Error('network'), { network: true, sent }));
-    x.send(blob);
-  });
-}
-
-// Mobile connections drop now and then: a failed network attempt is repeated on its own (set tries > 1 to retry here; the caller below already retries with a fresh link).
-async function putFile(url, headers, blob, onProgress, tries = 1) {
-  for (let i = 1; ; i += 1) {
-    try { return await putOnce(url, headers, blob, onProgress); }
-    catch (e) {
-      const retryable = e.network || e.status >= 500 || e.status === 408 || e.status === 429;
-      if (!retryable || i >= tries) {
-        if (e.network) {
-          console.warn('Panorama upload failed', { sent: e.sent, size: blob.size });
-          throw new Error(e.sent
-            ? 'Your internet connection dropped while the picture was uploading. Tap “Try again” (it continues from the ready picture).'
-            : 'The upload was blocked before it started. Tap “Try again”; if it keeps happening, ask the site administrator to check the storage (CORS) setting.');
-        }
-        if (e.status === 403) throw new Error('The upload link expired. Tap “Try again”.');
-        throw e;
-      }
-      onProgress(0);
-      await new Promise((r) => setTimeout(r, 1000 * i * i));
-    }
-  }
-}
-
 export default function TourEditor({ propertyId }) {
   const toast = useToast();
   const [scenes, setScenes] = useState([]);
@@ -96,15 +59,14 @@ export default function TourEditor({ propertyId }) {
   const current = scenes.find((s) => s.id === selected);
   const nameOk = name.trim().length >= 1 && name.trim().length <= 60;
 
-  /* ---- add a room: prepare (shrink) -> presign -> upload straight to storage -> save ---- */
+  /* ---- add a room: prepare (shrink) -> presign -> upload through the API -> save ---- */
   const run = async (j) => {
     const ctl = new AbortController(); abort.current = ctl;
     const set = (pct, label) => setJob((cur) => (cur ? { ...cur, pct, label, error: undefined } : cur));
     try {
       const prepared = j.prepared || await preparePanorama(j.file, { signal: ctl.signal, onProgress: (p, l) => set(Math.round(p * 0.5), l) });
       setJob((cur) => cur && { ...cur, prepared });
-      // Mobile connections drop now and then. Wait it out and try again by itself (up to 5 times, fresh upload link each time)
-      // so the person only sees an error if the connection stays broken.
+      // Mobile connections drop now and then, so retry with a fresh upload ID.
       let upload, lastErr;
       for (let attempt = 1; attempt <= 5 && !upload; attempt++) {
         if (ctl.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
@@ -115,9 +77,19 @@ export default function TourEditor({ propertyId }) {
             thumb_content_type: prepared.thumb.type, thumb_size_bytes: prepared.thumb.size,
           });
           const up = data.upload;
-          // The small preview is tiny, so it goes first; then the big picture with real progress.
-          await putFile(up.thumb.url, up.thumb.headers, prepared.thumb, () => {});
-          await putFile(up.full.url, up.full.headers, prepared.full, (f) => set(52 + Math.round(f * 40), attempt === 1 ? 'Uploading the picture' : `Uploading the picture (try ${attempt})`));
+          const send = (part, file, onProgress) => api.post(
+            `/panoramas/upload/${propertyId}/${up.id}/${part}`,
+            file,
+            {
+              headers: { 'Content-Type': file.type },
+              timeout: 120000,
+              onUploadProgress: (event) => {
+                if (event.lengthComputable) onProgress(event.loaded / event.total);
+              },
+            },
+          );
+          await send('thumb', prepared.thumb, () => {});
+          await send('full', prepared.full, (f) => set(52 + Math.round(f * 40), attempt === 1 ? 'Uploading the picture' : `Uploading the picture (try ${attempt})`));
           upload = up;
         } catch (e) {
           lastErr = e;

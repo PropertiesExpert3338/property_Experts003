@@ -294,7 +294,7 @@ async function clientListingsAndTours() {
   ok('presign: anonymous -> 401', (await P(undefined, good)).s === 401);
   ok('presign: property_id of a team listing / missing listing -> 404', (await P(A.token, { ...good, property_id: 999999999 })).s === 404 && (await P(A.token, { ...good, property_id: 'abc' })).s === 404);
   for (const t of ['image/gif', 'image/png', 'image/svg+xml', 'text/html', 'application/octet-stream', '']) ok(`presign: type "${t}" -> 400`, (await P(A.token, { ...good, content_type: t })).s === 400);
-  ok('presign: 8 MB + 1 byte -> 400', (await P(A.token, { ...good, size_bytes: 8 * 1024 * 1024 + 1 })).s === 400);
+  ok('presign: 4 MB + 1 byte -> 400', (await P(A.token, { ...good, size_bytes: 4 * 1024 * 1024 + 1 })).s === 400);
   ok('presign: 0, negative, decimal and text sizes -> 400', (await Promise.all([0, -5, 1.5, 'big', null].map((n) => P(A.token, { ...good, size_bytes: n })))).every((r) => r.s === 400));
   ok('presign: preview over 300 KB -> 400', (await P(A.token, { ...good, thumb_content_type: 'image/webp', thumb_size_bytes: 300 * 1024 + 1 })).s === 400);
   ok('presign: preview of the wrong type -> 400', (await P(A.token, { ...good, thumb_content_type: 'image/gif', thumb_size_bytes: 1000 })).s === 400);

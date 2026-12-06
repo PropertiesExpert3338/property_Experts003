@@ -76,6 +76,7 @@ const fake = async (sql, params) => {
 const fakeDb = { query: fake, connect: async () => ({ query: fake, release() {} }) };
 const fakeR2 = { async send(cmd) {
   const n = cmd.constructor.name, k = cmd.input.Key;
+  if (n === 'PutObjectCommand') { objects[k] = { body: Buffer.from(cmd.input.Body), type: cmd.input.ContentType }; return {}; }
   if (n === 'HeadObjectCommand') { const o = objects[k]; if (!o) { const e = new Error('nf'); e.name = 'NotFound'; throw e; } return { ContentLength: o.body.length, ContentType: o.type, CacheControl: 'public, max-age=31536000, immutable' }; }
   if (n === 'GetObjectCommand') return { Body: { transformToByteArray: async () => new Uint8Array(objects[k].body.subarray(0, 262144)) } };
   if (n === 'DeleteObjectCommand') { deleted.push(k); delete objects[k]; return {}; }
@@ -96,6 +97,7 @@ const tok = (id) => jwt.sign({ sub: String(id) }, secret, { expiresIn: '1h', alg
 (async () => {
   const server = app.listen(0); const base = `http://127.0.0.1:${server.address().port}/api/panoramas`;
   const call = async (m, p, t, body) => { const r = await fetch(base + p, { method: m, headers: { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) }, body: body ? JSON.stringify(body) : undefined }); let j = null; try { j = await r.json(); } catch {} return { s: r.status, j }; };
+  const uploadRaw = async (p, t, bytes, type = 'image/webp') => { const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': type, ...(t ? { Authorization: `Bearer ${t}` } : {}) }, body: bytes }); let j = null; try { j = await r.json(); } catch {} return { s: r.status, j }; };
   const body = (extra = {}) => ({ property_id: 10, content_type: 'image/webp', size_bytes: 900000, thumb_content_type: 'image/webp', thumb_size_bytes: 20000, ...extra });
   const webpOf = (w, h, size = 1000) => { const b = Buffer.alloc(size); b.write('RIFF', 0); b.write('WEBP', 8); b.write('VP8X', 12); b.writeUIntLE(w - 1, 24, 3); b.writeUIntLE(h - 1, 27, 3); return b; };
   const put = (key, buf, type = 'image/webp') => { objects[key] = { body: buf, type }; };
@@ -107,7 +109,7 @@ const tok = (id) => jwt.sign({ sub: String(id) }, secret, { expiresIn: '1h', alg
   ok('bad property id -> 404', (await call('POST', '/presign', tok(1), body({ property_id: 'x' }))).s === 404);
   ok('wrong type (png) -> 400', (await call('POST', '/presign', tok(1), body({ content_type: 'image/png' }))).s === 400);
   ok('wrong type (svg) -> 400', (await call('POST', '/presign', tok(1), body({ content_type: 'image/svg+xml' }))).s === 400);
-  ok('over 8 MB -> 400', (await call('POST', '/presign', tok(1), body({ size_bytes: 8 * 1024 * 1024 + 1 }))).s === 400);
+  ok('over 4 MB -> 400', (await call('POST', '/presign', tok(1), body({ size_bytes: 4 * 1024 * 1024 + 1 }))).s === 400);
   ok('zero / missing size -> 400', (await call('POST', '/presign', tok(1), body({ size_bytes: 0 }))).s === 400 && (await call('POST', '/presign', tok(1), body({ size_bytes: undefined }))).s === 400);
   ok('oversized preview -> 400', (await call('POST', '/presign', tok(1), body({ thumb_size_bytes: 400000 }))).s === 400);
   const pre = await call('POST', '/presign', tok(1), body());
@@ -116,8 +118,15 @@ const tok = (id) => jwt.sign({ sub: String(id) }, secret, { expiresIn: '1h', alg
 
   const { full, thumb } = pre.j.upload;
   ok('commit before the file arrived -> 400', (await call('POST', '/commit', tok(1), { property_id: 10, name: 'Living room', key: full.key })).s === 400);
+  ok('anonymous API upload -> 401', (await uploadRaw(`/upload/10/${pre.j.upload.id}/full`, null, webpOf(4096, 2048))).s === 401);
+  ok('another user API upload -> 404', (await uploadRaw(`/upload/10/${pre.j.upload.id}/full`, tok(2), webpOf(4096, 2048))).s === 404);
+  const rawThumb = await uploadRaw(`/upload/10/${pre.j.upload.id}/thumb`, tok(1), webpOf(512, 256, 20000));
+  const rawFull = await uploadRaw(`/upload/10/${pre.j.upload.id}/full`, tok(1), webpOf(4096, 2048, 900000));
+  ok('authorized API uploads store the preview and full panorama under the presigned keys', rawThumb.s === 201 && rawFull.s === 201 && rawFull.j.key === full.key && rawThumb.j.key === thumb.key);
+  ok('invalid panorama bytes are rejected by the API upload', (await uploadRaw(`/upload/10/${pre.j.upload.id}/full`, tok(1), Buffer.from('<bad>'))).s === 400);
+  const tooLargeRaw = await uploadRaw(`/upload/10/${pre.j.upload.id}/full`, tok(1), Buffer.alloc(4 * 1024 * 1024 + 1));
+  ok('API rejects panorama bodies over 4 MB before storing them', tooLargeRaw.s === 413 && tooLargeRaw.j?.error === 'A panorama can be 4 MB at most.');
   const commit = (extra = {}, t = tok(1)) => call('POST', '/commit', t, { property_id: 10, name: 'Living room', key: full.key, thumb_key: thumb.key, ...extra });
-  put(full.key, webpOf(4096, 2048, 900000)); put(thumb.key, webpOf(512, 256, 20000));
   ok('another user cannot commit -> 404', (await commit({}, tok(2))).s === 404);
   ok('a key from another listing is refused', (await commit({ key: full.key.replace('/10/', '/11/') })).s === 400);
   ok('a path outside panoramas/ is refused', (await commit({ key: 'properties/10/' + full.key.split('/')[2] })).s === 400 && (await commit({ key: '../' + full.key })).s === 400);
@@ -134,13 +143,13 @@ const tok = (id) => jwt.sign({ sub: String(id) }, secret, { expiresIn: '1h', alg
   ok('a file that is not an image is refused and removed from R2', bad1.s === 400 && deleted.includes(second.full.key) && !objects[second.full.key], JSON.stringify(bad1.j));
   const third = (await call('POST', '/presign', tok(1), body({ thumb_content_type: undefined, thumb_size_bytes: undefined }))).j.upload;
   put(third.full.key, webpOf(3000, 3000));
-  ok('a square (not 2:1) picture is refused with the clear message', (await call('POST', '/commit', tok(1), { property_id: 10, name: 'Square', key: third.full.key })).j?.error?.startsWith('360° photos are twice as wide'));
+  ok('a square (not 2:1) picture is refused with the clear message', (await call('POST', '/commit', tok(1), { property_id: 10, name: 'Square', key: third.full.key })).j?.error?.startsWith('Panoramas must be a wide picture'));
   const fourth = (await call('POST', '/presign', tok(1), body({ thumb_content_type: undefined, thumb_size_bytes: undefined }))).j.upload;
   put(fourth.full.key, webpOf(8000, 4000));
   ok('an 8000x4000 picture (not resized by the browser) is refused', (await call('POST', '/commit', tok(1), { property_id: 10, name: 'Huge', key: fourth.full.key })).s === 400);
   const fifth = (await call('POST', '/presign', tok(1), body({ thumb_content_type: undefined, thumb_size_bytes: undefined }))).j.upload;
-  put(fifth.full.key, webpOf(2048, 1024, 9 * 1024 * 1024));
-  ok('a file bigger than 8 MB in R2 is refused', (await call('POST', '/commit', tok(1), { property_id: 10, name: 'Big', key: fifth.full.key })).s === 400);
+  put(fifth.full.key, webpOf(2048, 1024, 5 * 1024 * 1024));
+  ok('a file bigger than 4 MB in R2 is refused', (await call('POST', '/commit', tok(1), { property_id: 10, name: 'Big', key: fifth.full.key })).s === 400);
   const sixth = (await call('POST', '/presign', tok(1), body({ thumb_content_type: undefined, thumb_size_bytes: undefined }))).j.upload;
   put(sixth.full.key, webpOf(2048, 1024), 'text/html');
   ok('wrong content type stored in R2 is refused', (await call('POST', '/commit', tok(1), { property_id: 10, name: 'Typed', key: sixth.full.key })).s === 400);

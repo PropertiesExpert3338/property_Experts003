@@ -4,17 +4,16 @@
  * redistribution, sublicensing or commercial use without written permission is
  * prohibited. See the LICENSE file in the project root.
  */
-// Upload Panorama: the rooms of a 360° tour. The pictures never pass through this server:
-//   1. POST /presign  checks who you are, whose listing it is, the room limit, the type and size, and returns a short-lived
-//                     upload link for Cloudflare R2 (the browser sends the file straight there);
-//   2. the browser PUTs the file to R2;
-//   3. POST /commit   looks at what actually arrived in R2 (size, type, real pixel size) and only then saves the room.
+// Upload Panorama: the rooms of a 360° tour.
+//   1. POST /presign checks authorization and limits, and creates a short-lived upload ID;
+//   2. POST /upload sends each prepared image through the API to R2, avoiding browser-to-bucket CORS;
+//   3. POST /commit verifies the stored files before saving the room.
 // Task 11 adds renaming, start room, order and the clickable arrows (hotspots) between rooms.
 // Who may use this: the owner of a client listing, an administrator, or staff who may edit properties. Anyone else gets 404.
 const crypto = require('crypto');
 const express = require('express');
 const rateLimit = require('express-rate-limit');
-const { HeadObjectCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
+const { HeadObjectCommand, GetObjectCommand, PutObjectCommand } = require('@aws-sdk/client-s3');
 const router = express.Router();
 const db = require('../config/db');
 const r2 = require('../config/r2');
@@ -26,12 +25,18 @@ const { imageInfo } = require('../lib/imageSize');
 const { isId, bad, text, deleteObjects } = require('../services/propertyShared');
 
 const MAX_SCENES = Math.max(Number(process.env.MAX_PANORAMA_SCENES) || 8, 1);
-const MAX_BYTES = 8 * 1024 * 1024;          // one panorama (the browser sends ~1 MB; 8 MB is the hard ceiling)
+const MAX_BYTES = 4 * 1024 * 1024;          // keep each API body below Vercel's request-size ceiling
 const MAX_THUMB_BYTES = 300 * 1024;         // the 512 x 256 preview
 const MIN_W = 1024, MAX_W = 4096, MAX_H = 2048; // full 360° photos are 2:1; phone Panorama shots are wider (up to 12:1) and show as partial panoramas
 const MIN_RATIO = 1.94, MAX_RATIO = 12;
 const EXT = { 'image/webp': 'webp', 'image/jpeg': 'jpg' };
 const TYPE_OF = { webp: 'image/webp', jpg: 'image/jpeg' };
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const panoramaBodyParser = express.raw({ type: Object.keys(EXT), limit: MAX_BYTES });
+const panoramaBody = (req, res, next) => panoramaBodyParser(req, res, (error) => {
+  if (error?.type === 'entity.too.large') return res.status(413).json({ error: 'A panorama can be 4 MB at most.' });
+  next(error);
+});
 const notFound = (res) => res.status(404).json({ error: 'Property not found' });
 const configured = () => Boolean(r2 && process.env.R2_BUCKET_NAME && process.env.R2_PUBLIC_URL && process.env.R2_ACCOUNT_ID);
 const urlOf = (key) => (key ? `${String(process.env.R2_PUBLIC_URL || '').replace(/\/+$/, '')}/${key}` : null);
@@ -77,7 +82,7 @@ router.post('/presign', requireAuth, limiter, async (req, res, next) => {
     const type = String(b.content_type || ''), size = Number(b.size_bytes);
     if (!EXT[type]) return bad(res, 'Upload a WebP or JPEG panorama.');
     if (!Number.isInteger(size) || size <= 0) return bad(res, 'The file size is missing.');
-    if (size > MAX_BYTES) return bad(res, 'A panorama can be 8 MB at most.');
+    if (size > MAX_BYTES) return bad(res, 'A panorama can be 4 MB at most.');
     const wantThumb = b.thumb_content_type != null || b.thumb_size_bytes != null;
     const tType = String(b.thumb_content_type || ''), tSize = Number(b.thumb_size_bytes);
     if (wantThumb) {
@@ -92,6 +97,37 @@ router.post('/presign', requireAuth, limiter, async (req, res, next) => {
     const full = mk('', type), thumb = wantThumb ? mk('-thumb', tType) : null;
     if (!full) return res.status(503).json({ error: 'Panorama uploads are not configured. Please contact the administrator.' });
     res.set('Cache-Control', 'private, no-store').json({ upload: { id, expires_in: 300, method: 'PUT', full, thumb } });
+  } catch (e) { next(e); }
+});
+
+router.post('/upload/:propertyId/:uploadId/:part', requireAuth, limiter, panoramaBody, async (req, res, next) => {
+  try {
+    const { propertyId, uploadId, part } = req.params;
+    const p = await editable(req.user, propertyId);
+    if (!p) return notFound(res);
+    if (!UUID_V4.test(uploadId) || !['full', 'thumb'].includes(part)) return bad(res, 'That upload link is invalid.');
+    if (!configured()) return res.status(503).json({ error: 'Panorama uploads are not configured. Please contact the administrator.' });
+
+    const type = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+    const ext = EXT[type];
+    const bytes = req.body;
+    const maxBytes = part === 'thumb' ? MAX_THUMB_BYTES : MAX_BYTES;
+    if (!ext || !Buffer.isBuffer(bytes) || !bytes.length) return bad(res, 'Upload a valid WebP or JPEG panorama.');
+    if (bytes.length > maxBytes) return bad(res, part === 'thumb' ? 'The preview image must be 300 KB or smaller.' : 'A panorama can be 4 MB at most.');
+    const info = imageInfo(bytes);
+    if (!info || info.type !== type) return bad(res, 'The uploaded file is not a valid WebP or JPEG image.');
+
+    const suffix = part === 'thumb' ? '-thumb' : '';
+    const key = `panoramas/${p.id}/${uploadId}${suffix}.${ext}`;
+    await r2.send(new PutObjectCommand({
+      Bucket: process.env.R2_BUCKET_NAME,
+      Key: key,
+      Body: bytes,
+      ContentLength: bytes.length,
+      ContentType: type,
+      CacheControl: CACHE_CONTROL,
+    }));
+    res.status(201).json({ uploaded: true, key });
   } catch (e) { next(e); }
 });
 
@@ -131,7 +167,7 @@ router.post('/commit', requireAuth, limiter, async (req, res, next) => {
     const full = await inspect(b.key);
     if (!full) return bad(res, 'The file did not arrive. Please upload it again.');
     if (full.type !== TYPE_OF[fm[3]] || !full.info || full.info.type !== full.type) return discard('The uploaded file is not a valid WebP or JPEG image.');
-    if (full.size <= 0 || full.size > MAX_BYTES) return discard('A panorama can be 8 MB at most.');
+    if (full.size <= 0 || full.size > MAX_BYTES) return discard('A panorama can be 4 MB at most.');
     const { width, height } = full.info;
     if (width < MIN_W || width > MAX_W || height > MAX_H || height < 1 || width / height < MIN_RATIO || width / height > MAX_RATIO) {
       return discard(`Panoramas must be a wide picture (at least twice as wide as tall), between ${MIN_W} and ${MAX_W} pixels wide.`);

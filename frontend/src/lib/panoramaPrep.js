@@ -4,17 +4,17 @@
  * redistribution, sublicensing or commercial use without written permission is
  * prohibited. See the LICENSE file in the project root.
  */
-// Gets a 360° photo ready BEFORE it is uploaded, so uploads are small and the server never has to touch a picture:
+// Gets a 360° photo ready before upload, keeping the API request below the deployment body-size limit:
 //   1. reads the picture's size from the first bytes of the file (the browser decodes it only if that fails) and refuses anything that is not
 //      a wide panorama (2:1 full 360° or a wider phone Panorama shot) with a clear message;
 //   2. shrinks it to at most 3072 x 1536 (sharp on every phone and laptop, but a much faster download and GPU upload than 4096) and re-encodes it as WebP (~80%), plus a 512 x 256 preview, inside a Web Worker;
 //   3. reports progress and can be cancelled; calling it again is the "retry".
-// Limits match the server (routes/panoramas.js): 1024 to 4096 wide, 1.94:1 up to 12:1, 8 MB at most, preview 300 KB at most.
+// Limits match the server (routes/panoramas.js): 1024 to 4096 wide, 1.94:1 up to 12:1, 4 MB at most, preview 300 KB at most.
 import { renderPanorama } from './panoramaCodec.js';
 
 // A full 360° photo is 2:1. Phone "Panorama" shots (iPhone, Samsung...) are wider than that (about 2.5:1 to 10:1) because they
 // cover less than 360°; those are accepted too and shown as a partial panorama (see lib/panoramaFov.js).
-export const LIMITS = { maxWidth: 3072, maxWidthWide: 4096, maxHeight: 1536, minWidth: 1024, ratio: 2, minRatio: 1.94, maxRatio: 12, maxBytes: 8 * 1024 * 1024, maxInputBytes: 60 * 1024 * 1024, quality: 0.8, thumb: { width: 512, quality: 0.7 } };
+export const LIMITS = { maxWidth: 3072, maxWidthWide: 4096, maxHeight: 1536, minWidth: 1024, ratio: 2, minRatio: 1.94, maxRatio: 12, maxBytes: 4 * 1024 * 1024, maxInputBytes: 60 * 1024 * 1024, quality: 0.8, thumb: { width: 512, quality: 0.7 } };
 export const RATIO_MESSAGE = 'This looks like a normal photo, not a wide panorama. Take it with your camera’s Panorama mode (or pick a 360° picture that is at least twice as wide as it is tall).';
 const ACCEPT = ['image/jpeg', 'image/png', 'image/webp'];
 

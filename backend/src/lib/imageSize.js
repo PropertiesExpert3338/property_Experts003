@@ -5,7 +5,7 @@
  * prohibited. See the LICENSE file in the project root.
  */
 // Reads the real type and pixel size of a JPEG or WebP from its first bytes (no decoding, no image library). The server
-// uses this to check a panorama that the browser uploaded straight to R2, instead of trusting what the browser says about it.
+// uses this to check a panorama uploaded to R2, instead of trusting what the browser says about it.
 function webp(b) {
   if (b.length < 30 || b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WEBP') return null;
   const kind = b.toString('ascii', 12, 16);

@@ -162,7 +162,7 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
 const mayUploadClientImage = (req) => (p) => (p.listing_source === 'client' && String(p.created_by) === String(req.user.id) ? true : 'hidden');
 router.post('/:id/images/presign', requireAuth, imageUploadLimiter, (req, res, next) => presignImageUpload(req, res, next, mayUploadClientImage(req)));
 router.post('/:id/images/commit', requireAuth, imageUploadLimiter, (req, res, next) => commitImageUpload(req, res, next, mayUploadClientImage(req)));
-router.post('/:id/images', requireAuth, imageBody, (req, res, next) => handleImageUpload(req, res, next, mayUploadClientImage(req)));
+router.post('/:id/images', requireAuth, imageUploadLimiter, imageBody, (req, res, next) => handleImageUpload(req, res, next, mayUploadClientImage(req)));
 
 router.delete('/:id/images/:imageId', requireAuth, async (req, res, next) => {
   try {
