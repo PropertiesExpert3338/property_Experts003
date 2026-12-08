@@ -153,8 +153,10 @@ router.get('/facets', async (_req, res, next) => {
 });
 
 // `_status` and `_by` are for the server's own decisions only; strip() removes them before anything is sent to a browser.
-const fetchOne = async (id) => {
-  const r = await db.query(`SELECT ${PUBLIC_COLS}, p.listing_status AS _status, p.created_by AS _by, EXISTS (SELECT 1 FROM panorama_scenes ps WHERE ps.property_id = p.id) AS has_tour, ${IMAGES} FROM properties p ${JOIN} WHERE p.id=$1 GROUP BY p.id`, [id]);
+const IMAGES_WITH_ID = IMAGES.replace("json_build_object('url'", "json_build_object('id',m.id,'url'");
+const fetchOne = async (id, includeImageIds = false) => {
+  const imageFields = includeImageIds ? IMAGES_WITH_ID : IMAGES;
+  const r = await db.query(`SELECT ${PUBLIC_COLS}, p.listing_status AS _status, p.created_by AS _by, EXISTS (SELECT 1 FROM panorama_scenes ps WHERE ps.property_id = p.id) AS has_tour, ${imageFields} FROM properties p ${JOIN} WHERE p.id=$1 GROUP BY p.id`, [id]);
   return r.rows[0];
 };
 const strip = ({ _status, _by, ...open }) => open;
@@ -167,7 +169,11 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
     const row = await publicCache.wrap(`one:${req.params.id}`, () => fetchOne(req.params.id)); // "not found" is never cached
     if (!row || !visibleTo(row, req.user)) return res.status(404).json({ error: 'Property not found' });
     if (row._status === 'published') revalidate(res); else res.set('Cache-Control', 'private, no-store');
-    res.json(strip(row));
+    const mayManageImages = can(req.user, 'properties', 'edit')
+      || (can(req.user, 'properties', 'create') && String(row._by) === String(req.user.id));
+    const response = mayManageImages ? await fetchOne(req.params.id, true) : row;
+    if (!response) return res.status(404).json({ error: 'Property not found' });
+    res.json(strip(response));
   } catch (e) { next(e); }
 });
 
@@ -241,6 +247,23 @@ const mayUploadPropertyImage = (req) => (p) => {
 router.post('/:id/images/presign', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), imageUploadLimiter, (req, res, next) => presignImageUpload(req, res, next, mayUploadPropertyImage(req)));
 router.post('/:id/images/commit', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), imageUploadLimiter, (req, res, next) => commitImageUpload(req, res, next, mayUploadPropertyImage(req)));
 router.post('/:id/images', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), imageUploadLimiter, imageBody, (req, res, next) => handleImageUpload(req, res, next, mayUploadPropertyImage(req)));
+
+router.delete('/:id/images/:imageId', requireAnyPerm([['properties', 'edit'], ['properties', 'create']]), async (req, res, next) => {
+  try {
+    if (!isId(req.params.id) || !isId(req.params.imageId)) return res.status(404).json({ error: 'Property not found' });
+    const property = (await db.query('SELECT id,created_by,listing_source FROM properties WHERE id=$1', [req.params.id])).rows[0];
+    if (!property) return res.status(404).json({ error: 'Property not found' });
+    if (!mayUploadPropertyImage(req)(property)) return res.status(403).json({ error: 'You do not have permission to remove images from this property.' });
+    const removed = await db.query(
+      "DELETE FROM media_files WHERE id=$1 AND property_id=$2 AND file_type='image' AND object_key IS NOT NULL RETURNING object_key",
+      [req.params.imageId, req.params.id]
+    );
+    if (!removed.rowCount) return res.status(404).json({ error: 'Image not found' });
+    await deleteObjects(removed.rows.map((row) => row.object_key).filter(Boolean));
+    publicCache.clear();
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
 
 router.put('/:id', requirePerm('properties', 'edit'), async (req, res, next) => {
   if (!isId(req.params.id)) return res.status(404).json({ error: 'Property not found' });

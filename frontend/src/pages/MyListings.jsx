@@ -57,13 +57,13 @@ export default function MyListings() {
   if (!rows) return <Box sx={{ py: 12, textAlign: 'center' }}><CircularProgress aria-label="Loading your listings" /></Box>;
 
   return (
-    <Container maxWidth="md" sx={{ py: { xs: 4, md: 6 } }}>
-      <Stack direction="row" justifyContent="space-between" alignItems="flex-end" flexWrap="wrap" gap={2} sx={{ mb: 3 }}>
+    <Container maxWidth="md" sx={{ py: { xs: 3, md: 6 }, px: { xs: 1.5, sm: 3 } }}>
+      <Stack direction="row" justifyContent="space-between" alignItems="flex-end" flexWrap="wrap" gap={2} sx={{ mb: { xs: 2, md: 3 } }}>
         <Box>
-          <Typography variant="h3" component="h1" sx={{ fontSize: { xs: 32, md: 40 } }}>My listings</Typography>
-          <Typography color="text.secondary">{rows.length} of {limit} listings used</Typography>
+          <Typography variant="h3" component="h1" sx={{ fontSize: { xs: 28, md: 40 } }}>My listings</Typography>
+          <Typography color="text.secondary" sx={{ fontSize: { xs: 14.5, md: 16 } }}>{rows.length} of {limit} listings used</Typography>
         </Box>
-        <Button variant="contained" startIcon={<AddRounded />} onClick={startListing} disabled={rows.length >= limit}>List a property</Button>
+        <Button variant="contained" startIcon={<AddRounded />} onClick={startListing} disabled={rows.length >= limit} sx={{ width: { xs: '100%', sm: 'auto' }, minHeight: { xs: 48, sm: 36 }, borderRadius: { xs: '12px', sm: 1 } }}>List a property</Button>
       </Stack>
 
       {rows.length === 0 && (
@@ -74,17 +74,17 @@ export default function MyListings() {
         </Box>
       )}
 
-      <Stack spacing={2.5}>
+      <Stack spacing={{ xs: 2, md: 2.5 }}>
         {rows.map((p) => {
           const st = STATUS[p.listing_status] || STATUS.pending;
           const cover = p.images?.[0]?.url;
           return (
             <Box key={p.id} component="article" sx={{ bgcolor: 'white', border: '1px solid', borderColor: 'divider', borderRadius: '10px', overflow: 'hidden' }}>
               <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' } }}>
-                <Box sx={{ width: { xs: '100%', sm: 220 }, height: { xs: 170, sm: 'auto' }, minHeight: { sm: 160 }, bgcolor: '#e8edf0', flexShrink: 0 }}>
+                <Box sx={{ width: { xs: '100%', sm: 220 }, height: { xs: 190, sm: 'auto' }, minHeight: { sm: 160 }, bgcolor: '#e8edf0', flexShrink: 0 }}>
                   {cover && <Box component="img" src={cover} alt={`${p.title} cover`} loading="lazy" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
                 </Box>
-                <Box sx={{ p: 2.5, flex: 1, minWidth: 0 }}>
+                <Box sx={{ p: { xs: 2, md: 2.5 }, flex: 1, minWidth: 0 }}>
                   <Stack direction="row" alignItems="center" gap={1} flexWrap="wrap">
                     <Typography variant="h6" component="h2" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{p.title}</Typography>
                     <Chip size="small" color={st.color} label={st.label} />
@@ -96,11 +96,11 @@ export default function MyListings() {
                     <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{p.owner_name} · {p.owner_phone}</Typography>
                     <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{p.owner_address}</Typography>
                   </Box>
-                  <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 2 }}>
+                  <Box sx={{ mt: 2, display: 'grid', gap: 1, gridTemplateColumns: { xs: 'repeat(3, minmax(0, 1fr))', sm: 'repeat(3, auto)' }, justifyContent: { sm: 'start' }, '& .MuiButton-root': { minHeight: { xs: 44, sm: 30 }, px: { xs: 0.5, sm: 1 }, borderRadius: { xs: '10px', sm: 1 }, bgcolor: { xs: '#f3f6f4', sm: 'transparent' } }, '& .MuiButton-outlined': { bgcolor: { xs: 'white', sm: 'transparent' } } }}>
                     <Button size="small" component={Link} to={`/property/${p.id}`} startIcon={<OpenInNewRounded />}>View</Button>
                     <Button size="small" variant="outlined" component={Link} to={`/my-listings/${p.id}/edit`} startIcon={<EditOutlined />}>Edit</Button>
                     <Button size="small" color="error" onClick={() => setTarget(p)} startIcon={<DeleteOutline />}>Delete</Button>
-                  </Stack>
+                  </Box>
                 </Box>
               </Box>
             </Box>

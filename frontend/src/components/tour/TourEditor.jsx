@@ -11,7 +11,6 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Box, Button, Chip, CircularProgress, IconButton, LinearProgress, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import ArrowUpwardRounded from '@mui/icons-material/ArrowUpwardRounded';
 import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded';
-import CameraAltRounded from '@mui/icons-material/CameraAltRounded';
 import DeleteOutline from '@mui/icons-material/DeleteOutline';
 import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
 import AddLocationAltOutlined from '@mui/icons-material/AddLocationAltOutlined';
@@ -169,17 +168,12 @@ export default function TourEditor({ propertyId }) {
                   Choose file
                   <input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={chooseFile} />
                 </Button>
-                {/* Opens the phone's own camera app; the moment the photo is taken it is shrunk and uploaded by itself. */}
-                <Button component="label" variant="outlined" startIcon={<CameraAltRounded />} disabled={!nameOk || !!job} sx={{ height: 40 }}>
-                  Open camera
-                  <input hidden type="file" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={chooseFile} />
-                </Button>
               </Stack>
             </Stack>
             <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', rowGap: 0.75 }}>
               {SUGGESTIONS.filter((x) => !scenes.some((s) => s.name === x)).map((x) => <Chip key={x} size="small" variant="outlined" label={x} disabled={!!job} onClick={() => setName(x)} />)}
             </Stack>
-            <Typography variant="caption" color="text.secondary">“Open camera” opens your phone’s camera app: take the picture and it uploads by itself. For a wide view, switch the camera to Panorama mode first, or use “Choose file” to pick a panorama you already took. Full 360° pictures and normal phone panoramas both work, and big files are shrunk on your device before upload.</Typography>
+            <Typography variant="caption" color="text.secondary">Use “Choose file” to select a panorama you already took. Full 360° pictures and normal phone panoramas both work, and big files are shrunk on your device before upload.</Typography>
           </Stack>
         )}
         {job && (

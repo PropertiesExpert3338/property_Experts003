@@ -18,28 +18,29 @@ import { useAuth } from '../context/AuthContext';
 import { useFacets } from '../context/CatalogContext';
 import NotFoundBlock from '../components/NotFoundBlock';
 import CameraCapture from '../components/CameraCapture';
-import { prefetchListingImages, prepareListingImage, uploadWithConcurrency } from '../lib/listingImageUpload';
+import { MAX_SOURCE_IMAGE_BYTES, prefetchListingImages, prepareListingImage, uploadWithConcurrency } from '../lib/listingImageUpload';
 import { uploadListingImage } from '../lib/uploadListingImage';
 import { MAIN_TYPES, PROPERTY_TYPES } from '../config/propertyTypes';
+import ImageSizeLimitDialog from '../components/ImageSizeLimitDialog';
 
 // The drawing tool and its maths only download when this page is opened and the section scrolls into use.
 const PlotAreaCalculator = lazy(() => import('../components/PlotAreaCalculator'));
 const TourEditor = lazy(() => import('../components/tour/TourEditor')); // the viewer library only downloads once the first room is added
 
 const STATUSES = ['Ready to move', 'Under construction'];
-const MAX_PHOTOS = 12, MAX_BYTES = 20 * 1024 * 1024;
+const MAX_PHOTOS = 12;
 const whole = (s) => s === '' || /^\d{1,8}$/.test(s);
 // Same clean-up the server does, so what is checked here is what the server will accept: +91 / 91 / 0 and spaces are ignored.
 const tenDigits = (s) => String(s || '').replace(/[\s\-().]/g, '').replace(/^\+?91(?=\d{10}$)/, '').replace(/^0(?=\d{10}$)/, '');
 const EMPTY = { title: '', property_main_type: '', property_subtype: '', city: '', state: 'Maharashtra', price_label: '', bedrooms: '', bathrooms: '', area_sqft: '', status: 'Ready to move', description: '', property_address: '', owner_name: '', owner_phone: '', owner_address: '' };
 
 const Section = ({ n, title, note, children }) => (
-  <Box component="section" sx={{ bgcolor: 'white', border: '1px solid', borderColor: 'divider', borderRadius: '10px', p: { xs: 2.5, sm: 4 } }}>
+  <Box component="section" sx={{ bgcolor: 'white', border: '1px solid', borderColor: 'divider', borderRadius: { xs: '14px', sm: '10px' }, p: { xs: 2, sm: 4 } }}>
     <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: note ? 0.5 : 2.5 }}>
       <Box sx={{ width: 28, height: 28, borderRadius: '50%', display: 'grid', placeItems: 'center', bgcolor: 'primary.main', color: 'white', fontSize: 14, fontWeight: 700, flexShrink: 0 }}>{n}</Box>
-      <Typography variant="h6" component="h2" sx={{ fontWeight: 700 }}>{title}</Typography>
+      <Typography variant="h6" component="h2" sx={{ fontWeight: 700, fontSize: { xs: 17, sm: 20 }, lineHeight: 1.3 }}>{title}</Typography>
     </Stack>
-    {note && <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5, ml: '44px' }}>{note}</Typography>}
+    {note && <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5, ml: { xs: 0, sm: '44px' }, mt: { xs: 1, sm: 0 } }}>{note}</Typography>}
     {children}
   </Box>
 );
@@ -64,6 +65,7 @@ export default function ListProperty() {
   const [files, setFiles] = useState([]);            // chosen on this device, not uploaded yet
   const [cameraOpen, setCameraOpen] = useState(false);
   const [stored, setStored] = useState([]);          // already on the listing
+  const [oversizedCount, setOversizedCount] = useState(0);
   const [plot, setPlot] = useState(null);            // { points, lengths, unit } handed back by the calculator
   const [plotDirty, setPlotDirty] = useState(false); // plot was added, changed or removed on this page
   const [createdId, setCreatedId] = useState(null);  // set once the listing exists, so a retry never creates a second one
@@ -92,8 +94,11 @@ export default function ListProperty() {
   const set = (k) => (e) => setV((p) => ({ ...p, [k]: e.target.value }));
   const num = (k) => (e) => { const x = e.target.value.replace(/\D/g, '').slice(0, 8); setV((p) => ({ ...p, [k]: x })); };
   const addImages = (chosen) => {
-    const valid = chosen.filter((f) => ['image/jpeg', 'image/png', 'image/webp'].includes(f.type) && f.size > 0 && f.size <= MAX_BYTES);
-    setFail(valid.length !== chosen.length ? 'Choose JPEG, PNG or WebP photos no larger than 20 MB each.' : '');
+    const oversized = chosen.filter((f) => f.size > MAX_SOURCE_IMAGE_BYTES);
+    if (oversized.length) setOversizedCount(oversized.length);
+    const valid = chosen.filter((f) => ['image/jpeg', 'image/png', 'image/webp'].includes(f.type) && f.size > 0 && f.size <= MAX_SOURCE_IMAGE_BYTES);
+    const invalid = chosen.some((f) => f.size <= MAX_SOURCE_IMAGE_BYTES && (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type) || f.size === 0));
+    setFail(invalid ? 'Choose JPEG, PNG or WebP photos.' : '');
     const room = Math.max(MAX_PHOTOS - stored.length - files.length, 0);
     setErr((p) => ({ ...p, photos: valid.length > room ? `A listing can have up to ${MAX_PHOTOS} photos in total.` : '' }));
     prefetchListingImages(valid.slice(0, room));
@@ -180,11 +185,11 @@ export default function ListProperty() {
 
   const photoCount = stored.length + files.length;
   return (
-    <Container maxWidth="md" sx={{ py: { xs: 4, md: 6 } }}>
-      <Typography variant="h3" component="h1" sx={{ fontSize: { xs: 32, md: 40 }, mb: 1 }}>{editing ? 'Edit your listing' : 'List your property'}</Typography>
+    <Container maxWidth="md" sx={{ py: { xs: 3, md: 6 }, px: { xs: 1.5, sm: 3 } }}>
+      <Typography variant="h3" component="h1" sx={{ fontSize: { xs: 28, md: 40 }, mb: 1 }}>{editing ? 'Edit your listing' : 'List your property'}</Typography>
       <Typography color="text.secondary" sx={{ mb: 3, maxWidth: 640 }}>Tell us about your property. It takes about five minutes. You can come back and change it any time from “My listings”.</Typography>
       <Box component="form" noValidate onSubmit={submit}>
-        <Stack spacing={3}>
+        <Stack spacing={{ xs: 2, sm: 3 }}>
           <Section n={1} title="Your contact details (private)" note="Only you and administrators can see these details. They are never shown to other visitors.">
             <Stack spacing={2.5}>
               <Box sx={{ display: 'grid', gap: 2.5, gridTemplateColumns: { sm: '1fr 1fr' } }}>
@@ -219,8 +224,8 @@ export default function ListProperty() {
             </Stack>
           </Section>
 
-          <Section n={3} title="Photos" note={`JPEG, PNG or WebP, up to 20 MB each. Photos are optimized on your device before upload; ${MAX_PHOTOS} photos maximum.`}>
-            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          <Section n={3} title="Photos" note={`JPEG, PNG or WebP, up to 50 MB each. Photos are optimized on your device before upload; ${MAX_PHOTOS} photos maximum.`}>
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ '& .MuiButton-root': { flex: { xs: '1 1 0', sm: '0 0 auto' }, minHeight: { xs: 48, sm: 36 }, borderRadius: { xs: '12px', sm: 1 } } }}>
               <Button component="label" variant="outlined" startIcon={<UploadFileOutlined />} disabled={busy || photoCount >= MAX_PHOTOS}>
                 Choose file
                 <input hidden type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={chooseImages} />
@@ -229,7 +234,7 @@ export default function ListProperty() {
                 Take photo
               </Button>
             </Stack>
-            <Typography variant="caption" sx={{ ml: 1.5 }} color={err.photos ? 'error' : 'text.secondary'}>{err.photos || `${photoCount} of ${MAX_PHOTOS} added`}</Typography>
+            <Typography variant="caption" sx={{ ml: { xs: 0, sm: 1.5 }, mt: { xs: 1, sm: 0 }, display: { xs: 'block', sm: 'inline' } }} color={err.photos ? 'error' : 'text.secondary'}>{err.photos || `${photoCount} of ${MAX_PHOTOS} added`}</Typography>
             {photoCount > 0 && (
               <Box sx={{ display: 'grid', gap: 1.5, mt: 2, gridTemplateColumns: { xs: 'repeat(3, 1fr)', sm: 'repeat(4, 1fr)', md: 'repeat(6, 1fr)' } }}>
                 {stored.map((img) => (
@@ -278,13 +283,15 @@ export default function ListProperty() {
           </Section>
 
           {fail && <Alert severity="error">{fail}</Alert>}
-          <Stack direction="row" spacing={1.5} justifyContent="flex-end" alignItems="center">
+          {/* Phones: Cancel and Submit stay pinned to the bottom of the screen, so the long form never has to be scrolled back down. */}
+          <Stack direction="row" spacing={1.5} justifyContent="flex-end" alignItems="center" sx={{ position: { xs: 'sticky', sm: 'static' }, bottom: 0, zIndex: 2, mx: { xs: -1.5, sm: 0 }, px: { xs: 1.5, sm: 0 }, pt: { xs: 1.25, sm: 0 }, pb: { xs: 'max(10px, env(safe-area-inset-bottom))', sm: 0 }, bgcolor: { xs: 'rgba(247,248,245,.95)', sm: 'transparent' }, backdropFilter: { xs: 'blur(8px)', sm: 'none' }, borderTop: { xs: '1px solid', sm: 0 }, borderColor: 'divider', '& .MuiButton-root': { minHeight: { xs: 48, sm: 36 }, borderRadius: { xs: '12px', sm: 1 } }, '& .MuiButton-contained': { flex: { xs: 1, sm: '0 0 auto' } } }}>
             <Button component={Link} to={editing ? '/my-listings' : '/'} disabled={busy}>Cancel</Button>
             <Button type="submit" variant="contained" size="large" disabled={busy}>{busy ? uploadProgress ? `Preparing/uploading photos (${uploadProgress.done}/${uploadProgress.total})…` : 'Saving…' : editing || createdId ? 'Save changes' : 'Submit listing'}</Button>
           </Stack>
         </Stack>
       </Box>
       <CameraCapture open={cameraOpen} onClose={() => setCameraOpen(false)} onCapture={(file) => addImages([file])} />
+      <ImageSizeLimitDialog count={oversizedCount} onClose={() => setOversizedCount(0)} />
     </Container>
   );
 }

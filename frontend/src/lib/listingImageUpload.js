@@ -5,6 +5,7 @@
  * prohibited. See the LICENSE file in the project root.
  */
 const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+export const MAX_SOURCE_IMAGE_BYTES = 50 * 1024 * 1024;
 const MAX_EDGE = 1600; // the largest place a photo is shown is about 1200 px wide, so 1600 still looks sharp on high-density screens
 const CONCURRENCY = 4;
 

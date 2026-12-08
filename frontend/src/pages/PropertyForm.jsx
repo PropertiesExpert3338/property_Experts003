@@ -6,17 +6,19 @@
  */
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { Alert, Autocomplete, Box, Button, CircularProgress, Container, FormControlLabel, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
+import { Alert, Autocomplete, Box, Button, CircularProgress, Container, FormControlLabel, IconButton, MenuItem, Stack, Switch, TextField, Typography } from '@mui/material';
 import CameraAltRounded from '@mui/icons-material/CameraAltRounded';
+import CloseRounded from '@mui/icons-material/CloseRounded';
 import UploadFileOutlined from '@mui/icons-material/UploadFileOutlined';
 import { api, errMsg } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useFacets } from '../context/CatalogContext';
 import NotFoundBlock from '../components/NotFoundBlock';
 import CameraCapture from '../components/CameraCapture';
-import { prefetchListingImages, prepareListingImage, uploadWithConcurrency } from '../lib/listingImageUpload';
+import { MAX_SOURCE_IMAGE_BYTES, prefetchListingImages, prepareListingImage, uploadWithConcurrency } from '../lib/listingImageUpload';
 import { uploadListingImage } from '../lib/uploadListingImage';
 import { MAIN_TYPES, PROPERTY_TYPES } from '../config/propertyTypes';
+import ImageSizeLimitDialog from '../components/ImageSizeLimitDialog';
 
 const TourEditor = lazy(() => import('../components/tour/TourEditor')); // only downloads when an existing property is opened for editing
 
@@ -39,6 +41,8 @@ export default function PropertyForm() {
   const [uploadProgress, setUploadProgress] = useState(null);
   const [uploadFiles, setUploadFiles] = useState([]);
   const [storedImages, setStoredImages] = useState([]);
+  const [oversizedCount, setOversizedCount] = useState(0);
+  const [deletingImageId, setDeletingImageId] = useState(null);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [createdId, setCreatedId] = useState(null);
   const savedId = editing ? id : createdId;
@@ -62,8 +66,12 @@ export default function PropertyForm() {
   const set = (k) => (e) => setV({ ...v, [k]: e.target.value });
   const num = (k) => (e) => { const x = e.target.value.replace(/\D/g, '').slice(0, 8); setV({ ...v, [k]: x }); };
   const addImages = (chosen) => {
-    const valid = chosen.filter((file) => ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) && file.size > 0 && file.size <= 20 * 1024 * 1024);
-    if (valid.length !== chosen.length) setFail('Choose JPEG, PNG or WebP images no larger than 20 MB each.');
+    const oversized = chosen.filter((file) => file.size > MAX_SOURCE_IMAGE_BYTES);
+    if (oversized.length) setOversizedCount(oversized.length);
+    const valid = chosen.filter((file) => ['image/jpeg', 'image/png', 'image/webp'].includes(file.type) && file.size > 0 && file.size <= MAX_SOURCE_IMAGE_BYTES);
+    const invalid = chosen.some((file) => file.size <= MAX_SOURCE_IMAGE_BYTES && (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size === 0));
+    if (invalid) setFail('Choose JPEG, PNG or WebP images.');
+    else setFail('');
     const linkCount = v.images.split('\n').filter((s) => s.trim()).length;
     const available = Math.max(12 - linkCount - storedImages.length - uploadFiles.length, 0);
     if (valid.length > available) setErr((p) => ({ ...p, images: 'A property can have up to 12 images in total.' }));
@@ -71,6 +79,19 @@ export default function PropertyForm() {
     setUploadFiles((current) => [...current, ...valid.slice(0, available)]);
   };
   const chooseImages = (e) => { const chosen = Array.from(e.target.files || []); e.target.value = ''; addImages(chosen); };
+  const removeStoredImage = async (image) => {
+    setDeletingImageId(image.id);
+    setFail('');
+    try {
+      await api.delete(`/properties/${savedId}/images/${image.id}`);
+      setStoredImages((current) => current.filter((item) => item.id !== image.id));
+      invalidate();
+    } catch (e) {
+      setFail(errMsg(e, 'Could not remove that image.'));
+    } finally {
+      setDeletingImageId(null);
+    }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -144,9 +165,12 @@ export default function PropertyForm() {
                 Take photo
               </Button>
             </Stack>
-            <Typography variant="caption" display="block" sx={{ mt: 0.75 }}>Select multiple JPEG, PNG or WebP files (up to 20 MB each; optimized on your device before upload, 12 total).</Typography>
+            <Typography variant="caption" display="block" sx={{ mt: 0.75 }}>Select multiple JPEG, PNG or WebP files (up to 50 MB each; optimized on your device before upload, 12 total).</Typography>
             {storedImages.length > 0 && <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 1.5 }}>
-              {storedImages.map((image) => <Box key={image.id || image.url} component="img" src={image.url} alt={image.alt || 'Property photo'} sx={{ width: 76, height: 60, objectFit: 'cover', borderRadius: 1 }} />)}
+              {storedImages.map((image) => <Box key={image.id || image.url} sx={{ position: 'relative' }}>
+                <Box component="img" src={image.url} alt={image.alt || 'Property photo'} sx={{ width: 76, height: 60, objectFit: 'cover', borderRadius: 1 }} />
+                <IconButton size="small" aria-label="Remove uploaded image" disabled={busy || deletingImageId != null} onClick={() => removeStoredImage(image)} sx={{ position: 'absolute', top: 2, right: 2, bgcolor: 'rgba(255,255,255,.9)', '&:hover': { bgcolor: 'white' } }}><CloseRounded fontSize="small" /></IconButton>
+              </Box>)}
             </Box>}
             {uploadFiles.map((file) => <Stack key={`${file.name}-${file.lastModified}`} direction="row" spacing={1} alignItems="center" sx={{ mt: 1 }}>
               <Typography variant="body2" noWrap sx={{ maxWidth: 280 }}>{file.name}</Typography>
@@ -172,6 +196,7 @@ export default function PropertyForm() {
         ) : <Typography variant="body2" color="text.secondary">Save the property first, then open it with Edit to add a 360° tour.</Typography>}
       </Box>
       <CameraCapture open={cameraOpen} onClose={() => setCameraOpen(false)} onCapture={(file) => addImages([file])} />
+      <ImageSizeLimitDialog count={oversizedCount} onClose={() => setOversizedCount(0)} />
     </Container>
   );
 }

@@ -10,6 +10,8 @@ html{scroll-behavior:smooth}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;-webkit-font-smoothing:antialiased}
 a,button{-webkit-tap-highlight-color:transparent}
+button,[role=button]{touch-action:manipulation}
+@supports (overflow:clip){body{overflow-x:clip}} /* nothing on a phone can make the page scroll sideways */
 :focus-visible{outline:2px solid #1f4a3d;outline-offset:2px}
 /* Hero photo: small file on phones, bigger on tablets and desktops (the matching <link rel=preload> is in index.html) */
 .hero{background:linear-gradient(180deg,rgba(14,36,30,.84),rgba(14,36,30,.6)),url('https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=800&q=70') center 55%/cover}
