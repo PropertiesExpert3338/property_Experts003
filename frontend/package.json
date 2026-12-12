@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "test:seo": "node --test tests/seo.test.js",
     "bundle-report": "node scripts/bundle-report.mjs"
   },
   "dependencies": {

@@ -15,6 +15,7 @@ import SquareFootRounded from '@mui/icons-material/SquareFootRounded';
 import LocationOnOutlined from '@mui/icons-material/LocationOnOutlined';
 import { imgSrc, imgSrcSet } from '../lib/img';
 import { prefetchProperty } from '../lib/prefetch';
+import { propertyPath } from '../lib/seo';
 
 // Very narrow phones (under 360 px) get a shorter label so the status is never cut off.
 const SHORT_STATUS = { 'Ready to move': 'Ready', 'Under construction': 'Under constr.' };
@@ -49,7 +50,7 @@ const PropertyCard = memo(function PropertyCard({ p, eager = false }) {
   const spec = { alignItems: 'center', minWidth: 0, '& svg': { fontSize: { xs: 15, sm: 20 } } };
   return (
     <Box component="article" sx={{ position: 'relative', bgcolor: 'background.paper', border: '1px solid', borderColor: 'divider', borderRadius: '10px', overflow: 'hidden', contentVisibility: 'auto', containIntrinsicSize: { xs: 'auto 104px', sm: 'auto 430px' }, '&:hover': { borderColor: '#aebbb3' }, '&:hover img': { transform: 'scale(1.03)' } }}>
-      <Box component={Link} to={`/property/${p.id}`} onMouseEnter={warm} onFocus={warm} onTouchStart={warm} sx={{ color: 'inherit', textDecoration: 'none', ...rowOnPhone }}>
+      <Box component={Link} to={propertyPath(p)} onMouseEnter={warm} onFocus={warm} onTouchStart={warm} sx={{ color: 'inherit', textDecoration: 'none', ...rowOnPhone }}>
         <Box sx={{ position: 'relative', aspectRatio: { sm: '4 / 3' }, minHeight: { xs: 98, sm: 0 }, overflow: 'hidden', bgcolor: '#e4e9e5' }}>
           {img && <Box component="img" src={imgSrc(img, 800)} srcSet={imgSrcSet(img, [240, 480, 800, 1200])} sizes="(min-width:1200px) 380px, (min-width:600px) 45vw, 104px" width="800" height="600" alt={p.title} loading={eager ? 'eager' : 'lazy'} fetchpriority={eager ? 'high' : 'auto'} decoding="async" sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', display: 'block', transition: 'transform .4s ease', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />}
         </Box>

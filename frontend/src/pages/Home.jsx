@@ -17,6 +17,7 @@ import { useFacets } from '../context/CatalogContext';
 import { usePage } from '../lib/usePage';
 import useStartListing from '../lib/useStartListing';
 import { BUDGETS, fromApi } from '../lib/format';
+import { setSeoMetadata } from '../lib/seo';
 
 const SORTS = { featured: 'Featured first', low: 'Price: low to high', high: 'Price: high to low', area: 'Largest area' };
 const PAGE_SIZE = 6; // 3 columns x 2 rows on desktop, 2 x 3 on tablets, a short list of compact cards on phones
@@ -46,6 +47,7 @@ export default function Home() {
   const { cities: CITIES, types: TYPES } = useFacets();
   const startListing = useStartListing();
   const [sp, setSp] = useSearchParams();
+  const search = sp.toString();
   const isPhone = useMediaQuery((t) => t.breakpoints.down('sm'));
   const [showFilters, setShowFilters] = useState(false); // phones: City / Type / Budget open from the filter icon
   const f = { q: sp.get('q') || '', city: sp.get('city') || 'all', type: sp.get('type') || 'all', budget: sp.get('budget') || 'any', sort: sp.get('sort') || 'featured' };
@@ -58,6 +60,18 @@ export default function Home() {
   const { items: list, total, loading, error, reload } = usePage(
     '/properties', { q: f.q.trim(), city: f.city, type: f.type, budget: f.budget, sort: f.sort }, { page, pageSize: PAGE_SIZE, map: fromApi, debounce: 300, cacheTtl: 30000 });
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  useEffect(() => {
+    setSeoMetadata({
+      title: 'Properties for Sale and Rent in Maharashtra | propertiesExperts',
+      description: 'Browse homes, flats, plots and other properties for sale or rent across Maharashtra. Compare listing details and contact propertiesExperts with your enquiry.',
+      canonicalPath: '/',
+      robots: search ? 'noindex,follow' : 'index,follow',
+      schema: [
+        { '@context': 'https://schema.org', '@type': 'Organization', name: 'propertiesExperts', url: 'https://propertiesexperts.in/' },
+        { '@context': 'https://schema.org', '@type': 'WebSite', name: 'propertiesExperts', url: 'https://propertiesexperts.in/' },
+      ],
+    });
+  }, [search]);
   // A page that no longer exists (for example after a property was deleted) falls back to the last one.
   useEffect(() => { if (!loading && !error && total > 0 && page > pageCount) goPage(pageCount, { replace: true, scroll: false }); }); // eslint-disable-line react-hooks/exhaustive-deps
   const from = (page - 1) * PAGE_SIZE + 1;
@@ -69,7 +83,7 @@ export default function Home() {
     <>
       <Box className="hero" sx={{ color: 'white' }}>
         <Container maxWidth="lg" sx={{ pt: { xs: 3, sm: 8, md: 12 }, pb: { xs: 3, sm: 8, md: 11 }, px: { xs: 1.5, sm: 3 } }}>
-          <Typography variant="h1" sx={{ fontSize: { xs: 30, sm: 42, md: 68 }, maxWidth: 720, textWrap: 'balance' }}>Your Property, Our Expertise</Typography>
+          <Typography variant="h1" sx={{ fontSize: { xs: 30, sm: 42, md: 68 }, maxWidth: 720, textWrap: 'balance' }}>Properties for sale and rent across Maharashtra</Typography>
           <Typography sx={{ fontSize: { xs: 15, sm: 18 }, lineHeight: 1.5, mt: { xs: 1, sm: 2 }, maxWidth: 520, color: 'rgba(255,255,255,.85)' }}>Villas, apartments and farmhouses in Nashik, Pune, Mumbai and beyond.</Typography>
           <Stack direction="row" component="ul" sx={{ listStyle: 'none', p: 0, m: 0, mt: { xs: 1.75, sm: 2.5 }, flexWrap: 'wrap', columnGap: { xs: 2, sm: 3 }, rowGap: 1 }}>
             {HIGHLIGHTS.map(([Icon, label]) => (

@@ -29,6 +29,7 @@ export const fromApi = (r) => ({
   subtype: r.property_subtype || r.property_type || '',
   city: r.city || '',
   location: [r.city, r.state].filter(Boolean).join(', '),
+  state: r.state || '',
   price: r.price_label,
   bedrooms: r.bedrooms ?? '–',
   bathrooms: r.bathrooms ?? '–',
@@ -36,6 +37,7 @@ export const fromApi = (r) => ({
   status: r.status || '',
   description: r.description || '',
   featured: !!r.featured,
+  isDemo: !!r.is_demo,
   hasTour: !!r.has_tour,
   images: (r.images || []).map((i) => i.url),
 });

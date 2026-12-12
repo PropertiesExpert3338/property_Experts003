@@ -5,8 +5,8 @@
  * prohibited. See the LICENSE file in the project root.
  */
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { Alert, Box, Button, Chip, CircularProgress, Container, Dialog, DialogContent, IconButton, Skeleton, Stack, Typography, useMediaQuery } from '@mui/material';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Alert, Breadcrumbs, Box, Button, Chip, CircularProgress, Container, Dialog, DialogContent, IconButton, Link as MuiLink, Skeleton, Stack, Typography, useMediaQuery } from '@mui/material';
 import BedOutlined from '@mui/icons-material/BedOutlined';
 import BathtubOutlined from '@mui/icons-material/BathtubOutlined';
 import SquareFootRounded from '@mui/icons-material/SquareFootRounded';
@@ -28,6 +28,7 @@ import { api, cachedGet, clearApiCache, errMsg } from '../lib/api';
 import { useInView } from '../lib/useInView';
 import { imgSrc, imgSrcSet } from '../lib/img';
 import { fromApi, perSqft } from '../lib/format';
+import { propertyIdFromSlug, propertyPath, setSeoMetadata, SITE_ORIGIN } from '../lib/seo';
 
 // The plot calculator sits at the very bottom of the page, so its code and its drawing logic only download when you scroll near it.
 const PlotAreaCalculator = lazy(() => import('../components/PlotAreaCalculator'));
@@ -80,7 +81,9 @@ function Description({ text, folded }) {
 }
 
 export default function PropertyDetail() {
-  const { id } = useParams();
+  const { id: slug } = useParams();
+  const id = propertyIdFromSlug(slug);
+  const navigate = useNavigate();
   const { can } = useAuth();
   const isAdmin = can('properties', 'edit');
   const [p, setP] = useState(null);
@@ -103,8 +106,83 @@ export default function PropertyDetail() {
       .catch((e) => { if (live) { setStatus(e.response?.status === 404 ? 'missing' : 'error'); setError(errMsg(e, 'Could not load this property.')); } });
     return () => { live = false; };
   }, [id]);
-  useEffect(() => load(), [load]);
-  useEffect(() => { document.title = p ? `${p.title} · propertiesExperts` : 'propertiesExperts'; }, [p]);
+  useEffect(() => {
+    if (!id) {
+      setP(null);
+      setStatus('missing');
+      return undefined;
+    }
+    return load();
+  }, [id, load]);
+  useEffect(() => {
+    if (status === 'ready' && p) {
+      const path = propertyPath(p);
+      if (window.location.pathname !== path) navigate(path, { replace: true });
+
+      const description = p.description || `${p.title} in ${p.location}. View the available property details and contact propertiesExperts to enquire.`;
+      const propertyKind = `${p.type} ${p.mainType} ${p.subtype}`.toLowerCase();
+      const isLand = /\b(plot|land|farm|agricultural)\b/.test(propertyKind);
+      const schemaType = isLand
+        ? 'Place'
+        : /\b(apartment|flat|studio|penthouse)\b/.test(propertyKind)
+          ? 'Apartment'
+          : /\b(house|villa|bungalow|duplex)\b/.test(propertyKind)
+            ? 'House'
+            : /\b(residential|residence)\b/.test(propertyKind)
+              ? 'Residence'
+              : 'Place';
+      const schema = p.isDemo ? undefined : [
+        {
+          '@context': 'https://schema.org',
+          '@type': schemaType,
+          name: p.title,
+          description,
+          url: new URL(path, SITE_ORIGIN).href,
+          ...(p.images.length ? { image: p.images } : {}),
+          ...(p.city || p.state ? {
+            address: {
+              '@type': 'PostalAddress',
+              ...(p.city ? { addressLocality: p.city } : {}),
+              ...(p.state ? { addressRegion: p.state } : {}),
+              addressCountry: 'IN',
+            },
+          } : {}),
+          ...(['Apartment', 'House', 'Residence'].includes(schemaType) && Number(String(p.area).replace(/,/g, '')) > 0 ? {
+            floorSize: { '@type': 'QuantitativeValue', value: Number(String(p.area).replace(/,/g, '')), unitCode: 'FTK' },
+          } : {}),
+        },
+        {
+          '@context': 'https://schema.org',
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: 'Home', item: `${SITE_ORIGIN}/` },
+            { '@type': 'ListItem', position: 2, name: p.title, item: new URL(path, SITE_ORIGIN).href },
+          ],
+        },
+      ];
+
+      setSeoMetadata({
+        title: `${p.title} in ${p.city || 'Maharashtra'} | propertiesExperts`,
+        description,
+        canonicalPath: path,
+        robots: p.isDemo ? 'noindex,follow' : 'index,follow',
+        image: p.images[0],
+        schema,
+      });
+    } else if (status === 'loading') {
+      setSeoMetadata({
+        title: 'Property details | propertiesExperts',
+        description: 'View property information and enquire with the propertiesExperts team.',
+        robots: 'noindex,follow',
+      });
+    } else if (status === 'missing' || status === 'error') {
+      setSeoMetadata({
+        title: status === 'missing' ? 'Property not found | propertiesExperts' : 'Property temporarily unavailable | propertiesExperts',
+        description: 'This property listing is unavailable. Browse current properties across Maharashtra.',
+        robots: 'noindex,nofollow',
+      });
+    }
+  }, [id, navigate, p, status]);
   useEffect(() => { setGalleryStart(0); setPreviewIndex(null); }, [id]);
   useEffect(() => {
     if (status !== 'ready' || typeof IntersectionObserver === 'undefined') return undefined;
@@ -184,6 +262,11 @@ export default function PropertyDetail() {
   const facts = [[<BedOutlined />, p.bedrooms, 'Bedrooms'], [<BathtubOutlined />, p.bathrooms, 'Bathrooms'], [<SquareFootRounded />, p.area, 'Sq.ft.']];
   return (
     <Container maxWidth="lg" sx={{ pt: { xs: 1, md: 5 }, pb: { xs: 'calc(92px + env(safe-area-inset-bottom, 0px))', md: 5 }, px: { xs: 1.5, sm: 3 } }}>
+      <Breadcrumbs aria-label="Breadcrumb" sx={{ mb: { xs: 1, md: 2 }, fontSize: 13 }}>
+        <MuiLink component={Link} to="/" underline="hover" color="inherit">Home</MuiLink>
+        {p.city && <Typography color="text.secondary" sx={{ fontSize: 'inherit' }}>{p.city}</Typography>}
+        <Typography color="text.primary" sx={{ fontSize: 'inherit' }}>{p.title}</Typography>
+      </Breadcrumbs>
       <BackButton sx={{ mb: { xs: 0.5, md: 2 } }} />
 
       {isPhone && gallery}

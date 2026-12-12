@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Box, Button, Container, Stack, TextField, Typography } from '@mui/material';
 import { api, errMsg } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { setSeoMetadata } from '../lib/seo';
 
 export default function Contact() {
   const { user } = useAuth();
@@ -17,7 +18,21 @@ export default function Contact() {
   const [busy, setBusy] = useState(false);
   const [hp, setHp] = useState(''); // hidden field: people never see it, bots fill it
   const [fail, setFail] = useState('');
-  useEffect(() => { document.title = 'Contact · propertiesExperts'; }, []);
+  useEffect(() => {
+    setSeoMetadata({
+      title: 'Contact propertiesExperts | Property Enquiries in Maharashtra',
+      description: 'Contact propertiesExperts with questions about a property, plot or listing. Send an enquiry and the team will get back to you.',
+      canonicalPath: '/contact',
+      schema: {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          { '@type': 'ListItem', position: 1, name: 'Home', item: 'https://propertiesexperts.in/' },
+          { '@type': 'ListItem', position: 2, name: 'Contact', item: 'https://propertiesexperts.in/contact' },
+        ],
+      },
+    });
+  }, []);
   const set = (k) => (e) => setV({ ...v, [k]: k === 'phone' ? e.target.value.replace(/\D/g, '').slice(0, 10) : e.target.value });
 
   const submit = async (e) => {
@@ -38,7 +53,7 @@ export default function Contact() {
 
   return (
     <Container maxWidth="sm" sx={{ py: { xs: 5, md: 8 } }}>
-      <Typography variant="h2" sx={{ fontSize: { xs: 34, md: 44 } }}>Contact us</Typography>
+      <Typography variant="h1" sx={{ fontSize: { xs: 34, md: 44 } }}>Contact us</Typography>
       <Typography color="text.secondary" sx={{ mt: 1, mb: 4 }}>Questions about a property or a plot? Send us a message and we’ll get back to you.</Typography>
       {sent ? (
         <Alert severity="success" role="status">Thanks, {v.name.trim()}. Your message has been sent and we’ll be in touch soon.</Alert>

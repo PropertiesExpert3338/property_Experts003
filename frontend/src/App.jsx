@@ -14,6 +14,7 @@ import RequireAdmin from './components/RequireAdmin';
 import RequireAuth from './components/RequireAuth';
 import NotFoundBlock from './components/NotFoundBlock';
 import { loadContactPage, loadPropertyPage, whenIdle } from './lib/prefetch';
+import { setSeoMetadata } from './lib/seo';
 const Home = lazy(() => import('./pages/Home'));
 const PropertyDetail = lazy(loadPropertyPage);
 const Contact = lazy(loadContactPage);
@@ -40,6 +41,21 @@ function ScrollManager() {
   return null;
 }
 
+function RouteMetadata() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (pathname === '/' || pathname === '/contact' || /^\/property\/[^/]+$/.test(pathname)) return;
+
+    const privateRoute = /^\/(admin|login|register|list-property|my-listings)(\/|$)/.test(pathname);
+    setSeoMetadata({
+      title: privateRoute ? 'Account | propertiesExperts' : 'Page not found | propertiesExperts',
+      description: privateRoute ? 'Account and property management page.' : 'The requested page could not be found.',
+      robots: 'noindex,nofollow',
+    });
+  }, [pathname]);
+  return null;
+}
+
 // /admin opens the dashboard, or, for staff without it, the first module they are allowed to use.
 const LANDING = [['dashboard', '/admin'], ['prospects', '/admin/crm/prospects'], ['customers', '/admin/crm/customers'], ['properties', '/admin/properties'], ['enquiries', '/admin/enquiries']];
 function AdminIndex() {
@@ -54,7 +70,7 @@ export default function App() {
   useEffect(() => { whenIdle(() => { loadPropertyPage().catch(() => {}); loadContactPage().catch(() => {}); }); }, []); // once the home page is ready, fetch the next likely pages quietly
   return (
     <Box sx={{ minHeight: ['100vh', '100dvh'], display: 'flex', flexDirection: 'column' }}>
-      <Header /><ScrollManager />
+      <Header /><ScrollManager /><RouteMetadata />
       <Box component="main" sx={{ flex: 1 }}>
         <Suspense fallback={<Box sx={{ py: 10, textAlign: 'center' }}><CircularProgress aria-label="Loading page" /></Box>}>
         <Routes>
