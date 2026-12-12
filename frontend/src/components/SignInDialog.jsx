@@ -12,6 +12,7 @@ import LockOutlined from '@mui/icons-material/LockOutlined';
 import { errMsg } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import GoogleButton from './GoogleButton';
+import AuthProgress from './AuthProgress';
 
 // The pop-up shown before someone lists a property. Google sign-in is the main way in; email and password stay available.
 // This file is loaded only when the pop-up is opened, so Google's script is never downloaded for visitors who just browse.
@@ -38,7 +39,7 @@ export default function SignInDialog() {
         <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>It takes one click with Google. Your phone number and personal address stay private: they are never shown on your listing.</Typography>
         <Stack spacing={2}>
           <GoogleButton onCredential={onGoogle} text="continue_with" label="Continue with Google" />
-          {busy && <Typography variant="body2" color="text.secondary" align="center">Signing you in…</Typography>}
+          <AuthProgress busy={busy} />
           {fail && <Alert severity="error">{fail}</Alert>}
           <Divider sx={{ color: 'text.secondary', fontSize: 14 }}>or</Divider>
           <Button onClick={useEmail} disabled={busy} sx={{ textTransform: 'none' }}>Use email and password instead</Button>

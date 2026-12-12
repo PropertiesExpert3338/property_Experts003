@@ -36,23 +36,37 @@ export default function GoogleButton({ onCredential, text = 'continue_with', lab
   const box = useRef(null);
   const cb = useRef(onCredential);
   const [ready, setReady] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [problem, setProblem] = useState('');
   cb.current = onCredential;
 
   useEffect(() => {
     if (!CLIENT_ID) return undefined;
     let dead = false;
+    const timer = window.setTimeout(() => setSlow(true), 5000);
     loadGoogle().then((google) => {
       if (dead || !box.current) return;
       google.accounts.id.initialize({ client_id: CLIENT_ID, ux_mode: 'popup', auto_select: false, callback: (r) => (r?.credential ? cb.current(r.credential) : setProblem('Google did not return a sign-in token. Please try again.')) });
       box.current.replaceChildren(); // clear any earlier button (no HTML is ever written)
       google.accounts.id.renderButton(box.current, { type: 'standard', theme: 'outline', size: 'large', shape: 'rectangular', text, logo_alignment: 'center', width: Math.max(200, Math.min(400, box.current.clientWidth || 340)) });
+      window.clearTimeout(timer);
+      setSlow(false);
       setReady(true);
-    }).catch((e) => { console.error('Google sign-in setup failed:', e); setProblem('Could not load Google sign-in. Check your connection or ad blocker, or sign in with email.'); });
-    return () => { dead = true; };
+    }).catch((e) => {
+      if (dead) return;
+      window.clearTimeout(timer);
+      console.error('Google sign-in setup failed:', e);
+      setProblem('Could not load Google sign-in. Check your connection or ad blocker, or sign in with email.');
+    });
+    return () => { dead = true; window.clearTimeout(timer); };
   }, [text]);
 
-  if (CLIENT_ID && !problem) return <Box ref={box} sx={{ display: 'flex', justifyContent: 'center', minHeight: 44, opacity: ready ? 1 : 0.6 }} />;
+  if (CLIENT_ID && !problem) return (
+    <>
+      <Box ref={box} sx={{ display: 'flex', justifyContent: 'center', minHeight: 44, opacity: ready ? 1 : 0.6 }} />
+      {slow && !ready && <Alert severity="info" role="status" sx={{ mt: 1 }}>Google sign-in is taking longer than usual to load. Check your connection, or use email sign-in instead.</Alert>}
+    </>
+  );
 
   const msg = problem || 'Google sign-in is not set up yet. Add VITE_GOOGLE_CLIENT_ID to frontend/.env and restart the dev server.';
   return (

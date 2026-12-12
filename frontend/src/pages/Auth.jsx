@@ -11,6 +11,7 @@ import { errMsg } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { suggestEmail } from '../lib/emailCheck';
 import GoogleButton from '../components/GoogleButton';
+import AuthProgress from '../components/AuthProgress';
 
 const home = (u) => u.access.home; // where each kind of account lands after signing in
 
@@ -67,6 +68,7 @@ function AuthPage({ mode }) {
         </Stack>
         <Divider sx={{ my: 2.5, color: 'text.secondary', fontSize: 14 }}>or</Divider>
         <GoogleButton onCredential={google} text={signup ? 'signup_with' : 'signin_with'} label={signup ? 'Sign up with Google' : 'Continue with Google'} />
+        <AuthProgress busy={busy} />
       </Box>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 3, textAlign: 'center' }}>
         {signup ? 'Already have an account? ' : 'New here? '}
